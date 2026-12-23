@@ -95,6 +95,8 @@
   "gui.neoecoae_compat.hatch.void_mode_tip_2": "需在右侧槽位安装 AE2 原版溢出销毁卡",
 
   "recipe_type.neoecoae.enderio.alloy_smelting": "末影接口：合金炉",
+  "recipe_type.neoecoae.enderio.slicing": "末影接口：头颅装配机",
+  "recipe_type.neoecoae.enderio.sag_milling": "末影接口：SAG 磨粉机",
 
   "recipe_type.neoecoae.mekanism.crushing": "通用机械：粉碎机",
   "recipe_type.neoecoae.mekanism.enriching": "通用机械：富集仓",
@@ -126,6 +128,10 @@
   "neoecoae_compat.configuration.enderio": "末影接口 (Ender IO) 配方开关",
   "neoecoae_compat.configuration.enderio.includeAlloySmelting": "启用合金炉配方",
   "neoecoae_compat.configuration.enderio.includeSmeltingRecipes": "包含合金炉熔炼配方",
+  "neoecoae_compat.configuration.enderio.includeSlicing": "启用头颅装配机配方",
+  "neoecoae_compat.configuration.enderio.includeSagMilling": "启用 SAG 磨粉机配方",
+  "neoecoae_compat.configuration.enderio.sagMillBonusMode": "SAG 磨粉机概率副产物模式（NONE=不出 / BALANCED=平衡 / HIGHEST=最高）",
+  "neoecoae_compat.configuration.enderio.sagMillMaxScale": "SAG 磨粉机比例化整最大倍增上限（0=不限制）",
   "neoecoae_compat.configuration.mekanism": "通用机械 (Mekanism) 配方开关",
   "neoecoae_compat.configuration.mekanism.includeCrushing": "启用粉碎机配方",
   "neoecoae_compat.configuration.mekanism.includeEnriching": "启用富集仓配方",

@@ -16,6 +16,8 @@ import cn.lsnh.neoecocompat.compat.mekanism.MekanismWorkstationCompat;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationStructure;
 import cn.lsnh.neoecocompat.workstation.WorkstationTier;
 import com.enderio.enderio.content.machines.alloy.AlloySmeltingRecipe;
+import com.enderio.enderio.content.machines.sag_mill.SagMillingRecipe;
+import com.enderio.enderio.content.machines.slicer.SlicingRecipe;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
@@ -159,6 +161,130 @@ class CompatUnitTests {
         KeyCounter outputs = new KeyCounter();
         outputs.add(AEItemKey.of(Items.NETHERITE_INGOT), 2);
         assertEquals(2L, adapted.matchingMultiplier(inputs, outputs));
+    }
+
+    @Test
+    void enderioSlicingAndSagMillingModesScaleDeterministically() {
+        var regs = registries();
+        RecipeManager manager = new RecipeManager(regs);
+
+        // 1. Slice'N'Splice: 6-slot recipe (with empty slot skipped cleanly)
+        ResourceLocation sliceId = NeoEcoCompat.id("test/slicing_zombie_electrode");
+        var sliceRecipe = new SlicingRecipe(
+            new ItemStack(Items.COMPARATOR, 1),
+            List.of(
+                net.minecraft.world.item.crafting.Ingredient.of(Items.IRON_INGOT),
+                net.minecraft.world.item.crafting.Ingredient.of(Items.ZOMBIE_HEAD),
+                net.minecraft.world.item.crafting.Ingredient.of(Items.IRON_INGOT),
+                net.minecraft.world.item.crafting.Ingredient.EMPTY,
+                net.minecraft.world.item.crafting.Ingredient.of(Items.REDSTONE),
+                net.minecraft.world.item.crafting.Ingredient.of(Items.QUARTZ)
+            ),
+            20_000
+        );
+
+        // 2. SAG Mill: BonusType.NONE (ingot -> dust must NEVER multiply!)
+        ResourceLocation ingotSagId = NeoEcoCompat.id("test/sag_ingot_none");
+        var ingotSag = new SagMillingRecipe(
+            net.minecraft.world.item.crafting.Ingredient.of(Items.IRON_INGOT),
+            List.of(SagMillingRecipe.OutputItem.of(new ItemStack(Items.IRON_NUGGET, 9), 1.0f, false)),
+            2_400,
+            SagMillingRecipe.BonusType.NONE
+        );
+
+        // 3. SAG Mill: BonusType.MULTIPLY_OUTPUT with duplicate primary + secondary byproducts (diamond_ore style)
+        // Diamond: 2*1.0 + 1*0.25 (chance) -> BALANCED: outputMult=1.35 (27/20), bonusMult=1.5 (3/2)
+        //   diamond = (2 + 0.375) * 1.35 = 19/8 * 27/20 = 513/160
+        //   coal    = (1 * 0.15) * 1.35  = 3/20 * 27/20 = 81/400
+        //   Exact LCM = 800; with maxScale=100 -> scale=100 -> diamond=321, coal=20 (gcd(100,321,20)=1)
+        ResourceLocation oreSagId = NeoEcoCompat.id("test/sag_diamond_ore");
+        var oreSag = new SagMillingRecipe(
+            net.minecraft.world.item.crafting.Ingredient.of(Items.DIAMOND_ORE),
+            List.of(
+                SagMillingRecipe.OutputItem.of(new ItemStack(Items.DIAMOND, 2), 1.0f, false),
+                SagMillingRecipe.OutputItem.of(new ItemStack(Items.DIAMOND, 1), 0.25f, false),
+                SagMillingRecipe.OutputItem.of(new ItemStack(Items.COAL, 1), 0.1f, false)
+            ),
+            2_400,
+            SagMillingRecipe.BonusType.MULTIPLY_OUTPUT
+        );
+
+        // 4. SAG Mill: clean exact LCM <= 100 (BonusType.CHANCE_ONLY: cobble -> 100% gravel + 20% flint)
+        // BALANCED: bonusMult=1.5 -> gravel=1, flint=0.3 (3/10) -> exact scale=10 -> 10 cobble -> 10 gravel + 3 flint!
+        ResourceLocation chanceSagId = NeoEcoCompat.id("test/sag_chance_only");
+        var chanceSag = new SagMillingRecipe(
+            net.minecraft.world.item.crafting.Ingredient.of(Items.COBBLESTONE),
+            List.of(
+                SagMillingRecipe.OutputItem.of(new ItemStack(Items.GRAVEL, 1), 1.0f, false),
+                SagMillingRecipe.OutputItem.of(new ItemStack(Items.FLINT, 1), 0.2f, false)
+            ),
+            2_400,
+            SagMillingRecipe.BonusType.CHANCE_ONLY
+        );
+
+        manager.replaceRecipes(List.of(
+            new RecipeHolder<>(sliceId, sliceRecipe),
+            new RecipeHolder<>(ingotSagId, ingotSag),
+            new RecipeHolder<>(oreSagId, oreSag),
+            new RecipeHolder<>(chanceSagId, chanceSag)
+        ));
+
+        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
+        assertEquals(4, groups.size(), "All 4 Ender IO Slicing & SAG Mill recipes should adapt");
+        for (var g : groups) {
+            assertTrue(g.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty());
+            assertEquals(1, g.availableVariants(EnderIOWorkstationCompat.MODULE_ID).size());
+        }
+
+        // Verify Slicing recipe
+        LargeWorkstationRecipe adaptedSlice = LargeWorkstationRecipes.getGroup(manager, regs, sliceId).representative();
+        assertEquals(5, adaptedSlice.display().inputItems().size());
+        assertEquals(20_000L, adaptedSlice.feEnergy());
+
+        // Verify BonusType.NONE never multiplies even in BALANCED / HIGHEST
+        LargeWorkstationRecipe adaptedIngot = LargeWorkstationRecipes.getGroup(manager, regs, ingotSagId).representative();
+        assertEquals(1, adaptedIngot.display().inputItems().getFirst().count());
+        assertEquals(9, adaptedIngot.display().itemOutput().getCount());
+        LargeWorkstationRecipe ingotHighest = EnderIOWorkstationCompat.adaptSagMillingRecipe(
+            ingotSagId, ingotSag, CompatConfig.SagMillBonusMode.HIGHEST, 100);
+        assertEquals(1, ingotHighest.display().inputItems().getFirst().count());
+        assertEquals(9, ingotHighest.display().itemOutput().getCount());
+
+        // Verify exact LCM scaling on CHANCE_ONLY (10 cobble -> 10 gravel + 3 flint)
+        LargeWorkstationRecipe adaptedChance = LargeWorkstationRecipes.getGroup(manager, regs, chanceSagId).representative();
+        assertEquals(10, adaptedChance.display().inputItems().getFirst().count());
+        assertEquals(10, adaptedChance.display().itemOutput().getCount());
+        assertEquals(1, adaptedChance.additionalOutputs().size());
+        assertEquals(3L, adaptedChance.additionalOutputs().getFirst().amount());
+        assertEquals(24_000L, adaptedChance.feEnergy());
+
+        // Verify NONE mode drops probabilistic byproducts & keeps guaranteed output at 1x
+        LargeWorkstationRecipe oreNone = EnderIOWorkstationCompat.adaptSagMillingRecipe(
+            oreSagId, oreSag, CompatConfig.SagMillBonusMode.NONE, 100);
+        assertEquals(1, oreNone.display().inputItems().getFirst().count());
+        assertEquals(2, oreNone.display().itemOutput().getCount());
+        assertTrue(oreNone.additionalOutputs().isEmpty());
+
+        // Verify BALANCED with maxScale=100 caps scale to 100 (exact LCM=800) & preserves ratio
+        LargeWorkstationRecipe oreBalCap = EnderIOWorkstationCompat.adaptSagMillingRecipe(
+            oreSagId, oreSag, CompatConfig.SagMillBonusMode.BALANCED, 100);
+        assertEquals(100, oreBalCap.display().inputItems().getFirst().count());
+        assertEquals(321, oreBalCap.display().itemOutput().getCount());
+        assertEquals(20L, oreBalCap.additionalOutputs().getFirst().amount());
+
+        // Verify BALANCED with maxScale=0 uses exact LCM (800 -> 2565 diamonds + 162 coal)
+        LargeWorkstationRecipe oreBalExact = EnderIOWorkstationCompat.adaptSagMillingRecipe(
+            oreSagId, oreSag, CompatConfig.SagMillBonusMode.BALANCED, 0);
+        assertEquals(800, oreBalExact.display().inputItems().getFirst().count());
+        assertEquals(2565, oreBalExact.display().itemOutput().getCount());
+        assertEquals(162L, oreBalExact.additionalOutputs().getFirst().amount());
+
+        // Verify HIGHEST yields strictly more than BALANCED
+        LargeWorkstationRecipe oreHighest = EnderIOWorkstationCompat.adaptSagMillingRecipe(
+            oreSagId, oreSag, CompatConfig.SagMillBonusMode.HIGHEST, 100);
+        double balRatio = oreBalCap.display().itemOutput().getCount() / (double) oreBalCap.display().inputItems().getFirst().count();
+        double highRatio = oreHighest.display().itemOutput().getCount() / (double) oreHighest.display().inputItems().getFirst().count();
+        assertTrue(highRatio > balRatio, "HIGHEST yield (" + highRatio + ") must exceed BALANCED (" + balRatio + ")");
     }
 
     @Test

@@ -95,6 +95,8 @@
   "gui.neoecoae_compat.hatch.void_mode_tip_2": "Requires AE2 Overflow Destruction Card installed",
 
   "recipe_type.neoecoae.enderio.alloy_smelting": "Ender IO: Alloy Smelter",
+  "recipe_type.neoecoae.enderio.slicing": "Ender IO: Slice'N'Splice",
+  "recipe_type.neoecoae.enderio.sag_milling": "Ender IO: SAG Mill",
 
   "recipe_type.neoecoae.mekanism.crushing": "Mekanism: Crusher",
   "recipe_type.neoecoae.mekanism.enriching": "Mekanism: Enrichment Chamber",
@@ -126,6 +128,10 @@
   "neoecoae_compat.configuration.enderio": "Ender IO Recipe Toggles",
   "neoecoae_compat.configuration.enderio.includeAlloySmelting": "Enable Alloy Smelter Recipes",
   "neoecoae_compat.configuration.enderio.includeSmeltingRecipes": "Include Alloy Smelter Smelting Recipes",
+  "neoecoae_compat.configuration.enderio.includeSlicing": "Enable Slice'N'Splice Recipes",
+  "neoecoae_compat.configuration.enderio.includeSagMilling": "Enable SAG Mill Recipes",
+  "neoecoae_compat.configuration.enderio.sagMillBonusMode": "SAG Mill Byproduct Mode (NONE / BALANCED / HIGHEST)",
+  "neoecoae_compat.configuration.enderio.sagMillMaxScale": "SAG Mill Proportional Max Scale Cap (0 = unlimited)",
   "neoecoae_compat.configuration.mekanism": "Mekanism Recipe Toggles",
   "neoecoae_compat.configuration.mekanism.includeCrushing": "Enable Crusher Recipes",
   "neoecoae_compat.configuration.mekanism.includeEnriching": "Enable Enrichment Chamber Recipes",

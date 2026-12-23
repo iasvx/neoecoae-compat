@@ -8,11 +8,24 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 @EventBusSubscriber(modid = NeoEcoCompat.MOD_ID)
 public final class CompatConfig {
+    public enum SagMillBonusMode {
+        /** Drop probabilistic (<100%) secondary outputs and apply no grinding ball multiplier. */
+        NONE,
+        /** Median grinding ball bonus (1.35x output, 1.50x bonus chance) with deterministic proportional scaling. */
+        BALANCED,
+        /** Maximum grinding ball bonus (1.75x output, 2.40x bonus chance) with deterministic proportional scaling. */
+        HIGHEST
+    }
+
     public static final ModConfigSpec SPEC;
 
     // Ender IO
     public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_ALLOY_SMELTING;
     public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_SMELTING;
+    public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_SLICING;
+    public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_SAG_MILLING;
+    public static final ModConfigSpec.EnumValue<SagMillBonusMode> ENDERIO_SAG_MILL_BONUS_MODE;
+    public static final ModConfigSpec.IntValue ENDERIO_SAG_MILL_MAX_SCALE;
 
     // Mekanism (item / fluid)
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CRUSHING;
@@ -56,6 +69,31 @@ public final class CompatConfig {
             .comment("Include Ender IO Alloy Smelter smelting-flagged recipes (isSmelting = true) alongside alloying recipes.")
             .translation("neoecoae_compat.configuration.enderio.includeSmeltingRecipes")
             .define("includeSmeltingRecipes", true);
+        ENDERIO_INCLUDE_SLICING = builder
+            .comment("Adapt Ender IO Slice'N'Splice recipes (enderio:slicing).")
+            .translation("neoecoae_compat.configuration.enderio.includeSlicing")
+            .define("includeSlicing", true);
+        ENDERIO_INCLUDE_SAG_MILLING = builder
+            .comment("Adapt Ender IO SAG Mill recipes (enderio:sag_milling) into deterministic proportional workstation recipes.")
+            .translation("neoecoae_compat.configuration.enderio.includeSagMilling")
+            .define("includeSagMilling", true);
+        ENDERIO_SAG_MILL_BONUS_MODE = builder
+            .comment(
+                "SAG Mill probabilistic byproduct & grinding ball scaling mode (default: BALANCED).",
+                "NONE: no grinding ball bonus, drop probabilistic (<100%) secondary outputs.",
+                "BALANCED: median grinding ball bonus (1.35x output, 1.5x chance) converted to exact proportional outputs.",
+                "HIGHEST: maximum grinding ball bonus (1.75x output, 2.4x chance) converted to exact proportional outputs."
+            )
+            .translation("neoecoae_compat.configuration.enderio.sagMillBonusMode")
+            .defineEnum("sagMillBonusMode", SagMillBonusMode.BALANCED);
+        ENDERIO_SAG_MILL_MAX_SCALE = builder
+            .comment(
+                "Maximum input scaling multiplier when converting fractional SAG Mill outputs to integers (default: 100).",
+                "Prevents ultra-rare drops (e.g. 0.5% diamond from coal ore) from inflating minimum batch sizes to thousands of ores.",
+                "Set to 0 for unlimited exact LCM scaling."
+            )
+            .translation("neoecoae_compat.configuration.enderio.sagMillMaxScale")
+            .defineInRange("sagMillMaxScale", 100, 0, 10_000);
         builder.pop();
 
         builder.translation("neoecoae_compat.configuration.mekanism").push("mekanism");
@@ -183,6 +221,14 @@ public final class CompatConfig {
 
     public static boolean enderioIncludeAlloySmelting() { return read(ENDERIO_INCLUDE_ALLOY_SMELTING, true); }
     public static boolean enderioIncludeSmelting() { return read(ENDERIO_INCLUDE_SMELTING, true); }
+    public static boolean enderioIncludeSlicing() { return read(ENDERIO_INCLUDE_SLICING, true); }
+    public static boolean enderioIncludeSagMilling() { return read(ENDERIO_INCLUDE_SAG_MILLING, true); }
+    public static SagMillBonusMode enderioSagMillBonusMode() {
+        return SPEC.isLoaded() ? ENDERIO_SAG_MILL_BONUS_MODE.get() : SagMillBonusMode.BALANCED;
+    }
+    public static int enderioSagMillMaxScale() {
+        return SPEC.isLoaded() ? ENDERIO_SAG_MILL_MAX_SCALE.get() : 100;
+    }
 
     public static boolean mekanismIncludeCrushing() { return read(MEKANISM_INCLUDE_CRUSHING, true); }
     public static boolean mekanismIncludeEnriching() { return read(MEKANISM_INCLUDE_ENRICHING, true); }
