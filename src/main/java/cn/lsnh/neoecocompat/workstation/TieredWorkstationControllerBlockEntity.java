@@ -944,14 +944,15 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
 
     /**
      * Charges the controller's internal AE energy buffer from the ME network (AE energy and
-     * optional Applied Flux FE storage), matching ECO's native workstation charging behavior
-     * while preserving a 10-tick idle reserve so the ME network never browns out.
+     * optional Applied Flux FE storage), capped at 5%/tick (full charge in ~1 second) while
+     * preserving a 1-second ME idle reserve so newly placed workstations never brown out the grid.
      */
     private void chargePowerBuffer(IGrid grid) {
-        double requested = getAEMaxPower() - getAECurrentPower();
-        if (requested <= 0.01D) {
+        double deficit = getAEMaxPower() - getAECurrentPower();
+        if (deficit <= 0.01D) {
             return;
         }
+        double requested = Math.min(deficit, Math.max(256_000.0D, getAEMaxPower() * 0.05D));
         double before = getAECurrentPower();
         if (fePreferred) {
             requested = chargeBufferFromFlux(grid, requested);
@@ -972,7 +973,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     private double chargeBufferFromGridAe(IEnergyService energy, double requested) {
         if (requested <= 0.01D) return 0.0D;
         double idlePower = PowerMultiplier.CONFIG.multiply(energy.getIdlePowerUsage());
-        double reserve = Math.max(0.1D, idlePower * 10.0D);
+        double reserve = Math.max(1_000.0D, idlePower * 20.0D);
         double available = energy.extractAEPower(requested + reserve, Actionable.SIMULATE, PowerMultiplier.ONE);
         double charge = Math.min(requested, available - reserve);
         if (charge <= 0.01D) return requested;

@@ -24,7 +24,7 @@ import java.util.Set;
  * - Compact (2x2x2): controller anchor at (1, 1, 0), footprint x=[0..1], y=[0..1], z=[0..1].
  * - Mega    (5x3x3): controller anchor at (1, 2, 0) (top front center), footprint x=[-1..3], y=[0..2], z=[0..2].
  *   Mega supports a required Pattern Bus at (1, 0, 2) AND an optional 2nd Pattern Bus directly above it at (1, 1, 2),
- *   plus an optional ECO Smart Cooling Module at (2, 1, 2) (above Input Hatch) or (1, 1, 2) if no 2nd bus is placed.
+ *   plus an optional ECO Smart Cooling Module at (1, 2, 2) (top back center, above Pattern Bus #2) or (1, 1, 2).
  */
 public final class TieredWorkstationStructure {
     public record ValidationResult(
@@ -191,14 +191,6 @@ public final class TieredWorkstationStructure {
                         } else if (!isBlock(level, pos, casing)) {
                             return ValidationResult.INVALID;
                         }
-                    } else if (x == 2) {
-                        // Directly above Input Hatch: allows optional Smart Cooling or Casing!
-                        if (isSmartCooling(level, pos)) {
-                            if (smartCoolingPos != null) return ValidationResult.INVALID;
-                            smartCoolingPos = pos;
-                        } else if (!isBlock(level, pos, casing)) {
-                            return ValidationResult.INVALID;
-                        }
                     } else {
                         if (!isBlock(level, pos, casing)) return ValidationResult.INVALID;
                     }
@@ -213,7 +205,17 @@ public final class TieredWorkstationStructure {
                 if (x == 1 && z == 0) continue; // controller itself
                 BlockPos pos = toWorld(controllerPos, front, x, 2, z, WorkstationTier.MEGA);
                 boolean isCore = (z == 1 && x >= 0 && x <= 2);
-                if (!isBlock(level, pos, isCore ? core : casing)) return ValidationResult.INVALID;
+                if (z == 2 && x == 1) {
+                    // Top back center (1, 2, 2): allows optional Smart Cooling Module or Casing
+                    if (isSmartCooling(level, pos)) {
+                        if (smartCoolingPos != null) return ValidationResult.INVALID;
+                        smartCoolingPos = pos;
+                    } else if (!isBlock(level, pos, casing)) {
+                        return ValidationResult.INVALID;
+                    }
+                } else if (!isBlock(level, pos, isCore ? core : casing)) {
+                    return ValidationResult.INVALID;
+                }
                 members.add(pos);
                 if ((x == -1 || x == 3) && (z == 0 || z == 2)) {
                     powerPorts.add(pos);

@@ -79,6 +79,10 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
 
     private static final ResourceLocation COMPACT_FRONT_UPPER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_upper");
     private static final ResourceLocation COMPACT_FRONT_LOWER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_lower");
+    private static final ResourceLocation MEGA_CORE_DOCK_UP_ID     = NeoEcoCompat.id("block/ctm/overlay_mega_dock_up");
+    private static final ResourceLocation MEGA_CORE_DOCK_RIGHT_ID  = NeoEcoCompat.id("block/ctm/overlay_mega_dock_right");
+    private static final ResourceLocation MEGA_CORE_DOCK_DOWN_ID   = NeoEcoCompat.id("block/ctm/overlay_mega_dock_down");
+    private static final ResourceLocation MEGA_CORE_DOCK_LEFT_ID   = NeoEcoCompat.id("block/ctm/overlay_mega_dock_left");
 
     private static final ChunkRenderTypeSet CUTOUT = ChunkRenderTypeSet.of(RenderType.cutout());
     private static final ModelProperty<int[]> FACE_MASKS = new ModelProperty<>();
@@ -86,6 +90,8 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
     private static final ModelProperty<HullSet> RESOLVED_HULL = new ModelProperty<>();
     /** Per-face companion overlay for Compact Casing: 0=none, 1=upper front grille, 2=lower front grille. */
     private static final ModelProperty<int[]> COMPACT_COMPANION_OVERLAY = new ModelProperty<>();
+    /** Per-face 4-bit mask (1=up,2=right,4=down,8=left) of adjacent Mega Core blocks on the same face plane. */
+    private static final ModelProperty<int[]> MEGA_CORE_DOCK_MASKS = new ModelProperty<>();
 
     @Nullable
     private final HullSet fixedHull;
@@ -95,6 +101,7 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
     private volatile TextureAtlasSprite cachedWorkingOverlay;
     private volatile TextureAtlasSprite cachedCompactUpper;
     private volatile TextureAtlasSprite cachedCompactLower;
+    private volatile TextureAtlasSprite[] cachedMegaDockSprites;
 
     public ConnectedWorkstationBakedModel(BakedModel original, @Nullable HullSet fixedHull, Role role) {
         super(original);
@@ -188,12 +195,27 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return cachedCompactLower;
     }
 
+    private TextureAtlasSprite[] megaDockSprites() {
+        TextureAtlasSprite[] arr = cachedMegaDockSprites;
+        if (arr == null) {
+            var atlas = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS);
+            arr = new TextureAtlasSprite[]{
+                atlas.apply(MEGA_CORE_DOCK_UP_ID),
+                atlas.apply(MEGA_CORE_DOCK_RIGHT_ID),
+                atlas.apply(MEGA_CORE_DOCK_DOWN_ID),
+                atlas.apply(MEGA_CORE_DOCK_LEFT_ID)
+            };
+            cachedMegaDockSprites = arr;
+        }
+        return arr;
+    }
+
     @Override
     public ChunkRenderTypeSet getRenderTypes(BlockState state, RandomSource rand, ModelData data) {
         if (role == Role.SMART_COOLING) {
             return data.has(RESOLVED_HULL) ? CUTOUT : originalModel.getRenderTypes(state, rand, data);
         }
-        if (role == Role.CASING_OR_CORE && fixedHull == HullSet.COMPACT) {
+        if (role == Role.CASING_OR_CORE && (fixedHull == HullSet.COMPACT || fixedHull == HullSet.MEGA)) {
             return CUTOUT;
         }
         return role.hasOverlay() ? CUTOUT : originalModel.getRenderTypes(state, rand, data);
@@ -229,6 +251,10 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         if (role == Role.CASING_OR_CORE && activeHull == HullSet.COMPACT) {
             companion = detectCompactCompanionFaces(level, pos);
         }
+        int[] coreDockMasks = null;
+        if (activeHull == HullSet.MEGA) {
+            coreDockMasks = detectMegaCoreDockMasks(level, pos);
+        }
 
         ModelData.Builder builder = base.derive()
             .with(RESOLVED_HULL, activeHull)
@@ -237,7 +263,24 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         if (companion != null) {
             builder.with(COMPACT_COMPANION_OVERLAY, companion);
         }
+        if (coreDockMasks != null) {
+            builder.with(MEGA_CORE_DOCK_MASKS, coreDockMasks);
+        }
         return builder.build();
+    }
+
+    @Nullable
+    private static int[] detectMegaCoreDockMasks(BlockAndTintGetter level, BlockPos pos) {
+        int[] result = null;
+        for (Direction face : Direction.values()) {
+            if (connects(level, pos.relative(face), HullSet.MEGA)) continue;
+            int mask = computeFaceMask(level, pos, face, HullSet.MEGA_CORE);
+            if (mask != 0) {
+                if (result == null) result = new int[6];
+                result[face.ordinal()] = mask;
+            }
+        }
+        return result;
     }
 
     /**
@@ -312,8 +355,9 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         Integer exposedMaskObj = extraData.get(EXPOSED_HORIZONTAL_MASK);
         int exposedMask = exposedMaskObj == null ? 0 : exposedMaskObj;
         int[] companion = extraData.get(COMPACT_COMPANION_OVERLAY);
+        int[] coreDockMasks = extraData.get(MEGA_CORE_DOCK_MASKS);
 
-        List<BakedQuad> result = new ArrayList<>(baseQuads.size() + 2);
+        List<BakedQuad> result = new ArrayList<>(baseQuads.size() + 4);
         for (BakedQuad quad : baseQuads) {
             Direction face = side != null ? side : quad.getDirection();
             if (face == null) {
@@ -327,6 +371,18 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
                 continue;
             }
             result.add(projectWorldCanonicalSprite(quad, face, targetSprite, 0.0f));
+
+            if (coreDockMasks != null) {
+                int dockMask = coreDockMasks[face.ordinal()] & 15;
+                if (dockMask != 0) {
+                    TextureAtlasSprite[] docks = megaDockSprites();
+                    for (int bit = 0; bit < 4; bit++) {
+                        if ((dockMask & (1 << bit)) != 0 && docks[bit] != null) {
+                            result.add(projectWorldCanonicalSprite(quad, face, docks[bit], 0.001f));
+                        }
+                    }
+                }
+            }
 
             if (shouldRenderOverlayOnFace(face, facing, exposedMask)) {
                 TextureAtlasSprite ov = overlaySprite(working);

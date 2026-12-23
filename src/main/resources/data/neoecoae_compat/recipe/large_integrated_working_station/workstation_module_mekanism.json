@@ -12,10 +12,10 @@
     { "item": "neoecoae:energized_superconductive_ingot", "count": 64 },
     { "item": "neoecoae:crystal_matrix", "count": 16 },
     { "item": "ae2:singularity", "count": 16 },
-    { "item": "mekanism:metallurgic_infuser", "count": 8 },
-    { "item": "mekanism:steel_casing", "count": 16 },
-    { "item": "mekanism:ultimate_control_circuit", "count": 32 },
-    { "item": "mekanism:alloy_atomic", "count": 64 }
+    { "item": "mekanism:metallurgic_infuser", "count": 4 },
+    { "item": "mekanism:crusher", "count": 4 },
+    { "item": "mekanism:steel_casing", "count": 128 },
+    { "item": "mekanism:alloy_atomic", "count": 256 }
   ],
   "inputFluid": {
     "fluid": "minecraft:lava",

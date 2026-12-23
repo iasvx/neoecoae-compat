@@ -119,6 +119,23 @@ class CompatUnitTests {
                 assertFalse(recipe.display().inputItems().isEmpty());
                 assertFalse(recipe.display().itemOutput().isEmpty());
                 assertEquals(16_384_000, recipe.display().energy());
+                var inputCounts = new java.util.HashMap<ResourceLocation, Integer>();
+                for (var ing : recipe.display().inputItems()) {
+                    for (var stack : ing.ingredient().getItems()) {
+                        inputCounts.put(BuiltInRegistries.ITEM.getKey(stack.getItem()), ing.count());
+                    }
+                }
+                if (name.equals("workstation_module_enderio.json")) {
+                    assertEquals(4, inputCounts.get(ResourceLocation.parse("enderio:alloy_smelter")));
+                    assertEquals(4, inputCounts.get(ResourceLocation.parse("enderio:sag_mill")));
+                    assertEquals(256, inputCounts.get(ResourceLocation.parse("enderio:pulsating_alloy_grinding_ball")));
+                    assertEquals(128, inputCounts.get(ResourceLocation.parse("enderio:vibrant_alloy_ingot")));
+                } else {
+                    assertEquals(4, inputCounts.get(ResourceLocation.parse("mekanism:metallurgic_infuser")));
+                    assertEquals(4, inputCounts.get(ResourceLocation.parse("mekanism:crusher")));
+                    assertEquals(128, inputCounts.get(ResourceLocation.parse("mekanism:steel_casing")));
+                    assertEquals(256, inputCounts.get(ResourceLocation.parse("mekanism:alloy_atomic")));
+                }
             }
         }
     }
@@ -601,6 +618,16 @@ class CompatUnitTests {
         assertTrue(plannedByPos.get(new BlockPos(1, 0, 2)).targetState().is(ModBlocks.MEGA_INTERFACE.get()));
         assertTrue(plannedByPos.get(new BlockPos(1, 1, 2)).requirement()
             .accepts(ModBlocks.MEGA_INTERFACE.get().defaultBlockState()));
+        assertTrue(plannedByPos.get(new BlockPos(2, 1, 2)).targetState().is(ModBlocks.MEGA_CASING.get()));
+        assertTrue(plannedByPos.get(new BlockPos(1, 2, 2)).targetState().is(ModBlocks.MEGA_CASING.get()));
+        BuiltInRegistries.BLOCK.getOptional(ModMultiBlocks.ECO_SMART_COOLING_ID).ifPresent(smartBlock -> {
+            assertTrue(plannedByPos.get(new BlockPos(1, 2, 2)).requirement().accepts(smartBlock.defaultBlockState()),
+                "Mega top back center (1,2,2) must accept ECO Smart Cooling Module");
+            assertTrue(plannedByPos.get(new BlockPos(1, 1, 2)).requirement().accepts(smartBlock.defaultBlockState()),
+                "Mega mid back center (1,1,2) must accept ECO Smart Cooling Module when 2nd bus is absent");
+            assertFalse(plannedByPos.get(new BlockPos(2, 1, 2)).requirement().accepts(smartBlock.defaultBlockState()),
+                "Mega old (2,1,2) position must now be regular casing only");
+        });
 
         // Verify all 6 Mega large-workstation recipes decode cleanly against real registries
         for (String name : List.of(

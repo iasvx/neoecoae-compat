@@ -12,10 +12,10 @@
     { "item": "neoecoae:energized_superconductive_ingot", "count": 64 },
     { "item": "neoecoae:crystal_matrix", "count": 16 },
     { "item": "ae2:singularity", "count": 16 },
-    { "item": "enderio:alloy_smelter", "count": 8 },
-    { "item": "enderio:octadic_capacitor", "count": 8 },
-    { "item": "enderio:dark_steel_ingot", "count": 64 },
-    { "item": "enderio:vibrant_alloy_ingot", "count": 64 }
+    { "item": "enderio:alloy_smelter", "count": 4 },
+    { "item": "enderio:sag_mill", "count": 4 },
+    { "item": "enderio:pulsating_alloy_grinding_ball", "count": 256 },
+    { "item": "enderio:vibrant_alloy_ingot", "count": 128 }
   ],
   "inputFluid": {
     "fluid": "minecraft:lava",

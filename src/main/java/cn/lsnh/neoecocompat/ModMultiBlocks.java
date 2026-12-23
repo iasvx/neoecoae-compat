@@ -106,7 +106,7 @@ public final class ModMultiBlocks {
     /**
      * Mega 5x3x3: elevated controller at top front center (1, 2, 0), footprint x=[-1..3], y=[0..2], z=[0..2].
      * Back face supports Pattern Bus #1 at (1, 0, 2), optional Pattern Bus #2 directly above at (1, 1, 2),
-     * and optional ECO Smart Cooling Module at (2, 1, 2) (above Input Hatch) or (1, 1, 2).
+     * and optional ECO Smart Cooling Module at top back center (1, 2, 2) or (1, 1, 2).
      */
     private static MultiBlockDefinition buildMega() {
         BlockState casing = ModBlocks.MEGA_CASING.get().defaultBlockState();
@@ -132,7 +132,7 @@ public final class ModMultiBlocks {
         }
 
         // Layer y = 1: front [casing, core, core, core, casing], mid [5x core],
-        // back [casing, casing, casing/PatternBus#2/smartCooling, casing/smartCooling, casing]
+        // back [casing, casing, casing/PatternBus#2/smartCooling, casing, casing]
         builder.setBlock(new BlockPos(-1, 1, 0), casing);
         builder.setBlock(new BlockPos(0, 1, 0), core);
         builder.setBlock(new BlockPos(1, 1, 0), core);
@@ -144,15 +144,17 @@ public final class ModMultiBlocks {
         builder.setBlock(new BlockPos(-1, 1, 2), casing);
         builder.setBlock(new BlockPos(0, 1, 2), casing);
         builder.setRequirement(new BlockPos(1, 1, 2), megaUpperBusSlotRequirement(casing, iface));
-        builder.setRequirement(new BlockPos(2, 1, 2), coolingOptionalRequirement(casing));
+        builder.setBlock(new BlockPos(2, 1, 2), casing);
         builder.setBlock(new BlockPos(3, 1, 2), casing);
 
-        // Layer y = 2: elevated Controller at front center (1, 2, 0), 3x core in center row (z = 1, x = 0..2), casing perimeter
+        // Layer y = 2: elevated Controller at front center (1, 2, 0), 3x core in center row (z = 1, x = 0..2),
+        // optional Smart Cooling Module at top back center (1, 2, 2), casing perimeter
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
                 BlockPos p = new BlockPos(x, 2, z);
                 if (z == 0 && x == 1) builder.setBlock(p, controller);
                 else if (z == 1 && x >= 0 && x <= 2) builder.setBlock(p, core);
+                else if (z == 2 && x == 1) builder.setRequirement(p, coolingOptionalRequirement(casing));
                 else builder.setBlock(p, casing);
             }
         }
