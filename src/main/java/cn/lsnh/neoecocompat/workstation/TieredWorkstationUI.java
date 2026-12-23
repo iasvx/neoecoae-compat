@@ -5,6 +5,7 @@ import cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationThermal;
 import cn.dancingsnow.neoecoae.config.NEClientConfig;
 import cn.dancingsnow.neoecoae.grid.crafting.display.format.DisplayNumbers;
 import cn.dancingsnow.neoecoae.gui.common.ECOModularUI;
+import cn.dancingsnow.neoecoae.gui.common.GuideButton;
 import cn.dancingsnow.neoecoae.gui.common.HostSideButtonBar;
 import cn.dancingsnow.neoecoae.gui.crafting.CraftingListCard;
 import cn.dancingsnow.neoecoae.gui.crafting.CraftingTooltipCard;
@@ -42,6 +43,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
@@ -146,21 +148,7 @@ public final class TieredWorkstationUI {
             }
         };
         parallelBar.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(13).top(55).width(152).height(8));
-        addTooltip(parallelBar, () -> {
-            CompoundTag st = liveState[0];
-            long active = Math.max(0L, st.getLong("activeParallel"));
-            int max = Math.max(0, st.getInt("parallel"));
-            double pct = max <= 0 ? 0.0D : Math.min(100.0D, active * 100.0D / max);
-            return List.of(
-                Component.translatable("gui.neoecoae_compat.workstation.parallel_bar_tip",
-                    DisplayNumbers.grouped(active), DisplayNumbers.grouped(max), String.format("%.1f%%", pct))
-                    .withStyle(ChatFormatting.AQUA),
-                Component.translatable("gui.neoecoae_compat.workstation.energy_line",
-                    DisplayNumbers.compact(st.getLong("aeStored")),
-                    DisplayNumbers.compact(st.getLong("aeMax")),
-                    st.getBoolean("fePref") ? "FE" : "AE").withStyle(ChatFormatting.GRAY)
-            );
-        });
+        addTooltip(parallelBar, () -> buildParallelTooltip(tier, liveState[0]));
         root.addChild(parallelBar);
 
         // ---- Upgrade Module Bay (x=7..171, y=84..122) ----
@@ -210,7 +198,7 @@ public final class TieredWorkstationUI {
             () -> List.of(Component.translatable("gui.neoecoae_compat.workstation.btn_preheat_tip").withStyle(ChatFormatting.GOLD))
         ));
 
-        // ---- Right Mid: Live Thermometer + Twin Fluid Gauges ----
+        // ---- Right Mid: Live Thermometer + Energy Buffer Bar + Twin Fluid Gauges ----
         UIElement thermometer = new UIElement() {
             @Override
             public void drawBackgroundAdditional(GUIContext context) {
@@ -224,13 +212,36 @@ public final class TieredWorkstationUI {
                 int w = (int) getSizeWidth();
                 int topColor = (overheated || pct >= 0.85D) ? 0xFFFF5555 : (pct >= 0.55D ? 0xFFFFC845 : 0xFF4BE8AC);
                 int botColor = (overheated || pct >= 0.85D) ? 0xFFB82525 : (pct >= 0.55D ? 0xFFD47A1E : 0xFF2896D8);
-                context.graphics.fillGradient(x, bottom - fillH, x + w - 2, bottom, topColor, botColor);
+                context.graphics.fillGradient(x, bottom - fillH, x + w - 1, bottom, topColor, botColor);
             }
         };
-        thermometer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(180).top(80).width(8).height(44));
+        thermometer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(179).top(80).width(6).height(44));
         thermometer.addEventListener(UIEvents.HOVER_TOOLTIPS, e ->
             e.hoverTooltips = buildEcoTemperatureCard(liveState[0]));
         root.addChild(thermometer);
+
+        UIElement energyBar = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                CompoundTag st = liveState[0];
+                long stored = Math.max(0L, st.getLong("aeStored"));
+                long max = Math.max(1L, st.getLong("aeMax"));
+                boolean fePref = st.getBoolean("fePref");
+                double ratio = Math.clamp((double) stored / (double) max, 0.0D, 1.0D);
+                int fillH = stored > 0L ? Math.max(2, (int) Math.round(getSizeHeight() * ratio)) : 0;
+                if (fillH > 0) {
+                    int x = (int) getPositionX();
+                    int bottom = (int) (getPositionY() + getSizeHeight());
+                    int w = (int) getSizeWidth();
+                    int topColor = fePref ? 0xFFFFD056 : (isMega ? 0xFFD08BFF : 0xFF66F2FF);
+                    int botColor = fePref ? 0xFFD66A14 : (isMega ? 0xFF6F35D6 : 0xFF237AD8);
+                    context.graphics.fillGradient(x, bottom - fillH, x + w - 1, bottom, topColor, botColor);
+                }
+            }
+        };
+        energyBar.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(191).top(80).width(6).height(44));
+        addTooltip(energyBar, () -> buildEnergyTooltip(tier, liveState[0]));
+        root.addChild(energyBar);
 
         IFluidHandler displayFluids = controller.getDisplayFluidHandler();
         FluidSlot inputTank = new FluidSlot();
@@ -239,7 +250,7 @@ public final class TieredWorkstationUI {
         inputTank.setAllowClickDrained(false);
         inputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
         inputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
-        inputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(196).top(79).width(18).height(46));
+        inputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(202).top(79).width(16).height(46));
         root.addChild(inputTank);
 
         FluidSlot outputTank = new FluidSlot();
@@ -248,7 +259,7 @@ public final class TieredWorkstationUI {
         outputTank.setAllowClickDrained(false);
         outputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
         outputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
-        outputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(221).top(79).width(18).height(46));
+        outputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(222).top(79).width(16).height(46));
         root.addChild(outputTank);
 
         // ---- Bottom Right: ECO 3-Row Scrollable Task Queue (x=178, y=133, w=61, h=71) ----
@@ -401,12 +412,17 @@ public final class TieredWorkstationUI {
             root.addChild(slot);
         }
 
-        // ---- Left External ECO Side Button Bar ----
-        root.addChild(HostSideButtonBar.left(
-            sidePowerButton(controller, liveState),
-            sideTempUnitButton(),
-            sideBuildOrReturnButton(controller, player, liveState)
-        ));
+        // ---- Left External ECO Side Button Bar (Guide button always on top) ----
+        List<UIElement> sideButtons = new ArrayList<>();
+        if (ModList.get().isLoaded("guideme")) {
+            sideButtons.add(GuideButton.create(player, isMega
+                ? "neoecoae_compat:neoecoae_compat_intro/mega_workstation.md"
+                : "neoecoae_compat:neoecoae_compat_intro/compact_workstation.md"));
+        }
+        sideButtons.add(sidePowerButton(controller, liveState));
+        sideButtons.add(sideTempUnitButton());
+        sideButtons.add(sideBuildOrReturnButton(controller, player, liveState));
+        root.addChild(HostSideButtonBar.left(sideButtons.toArray(UIElement[]::new)));
 
         // ---- Sync listener ----
         Runnable refreshTexts = () -> {
@@ -437,7 +453,9 @@ public final class TieredWorkstationUI {
             ));
 
             var unit = NEClientConfig.temperatureUnit();
-            String coolBadge = smartCooling ? "★" : (coolTier == 0 ? "BASE" : ("T" + coolTier));
+            String coolBadge = smartCooling
+                ? (coolTier == 0 ? "★" : "★" + tierTag(coolTier))
+                : tierTag(coolTier);
             lineStatus.setText(Component.translatable(
                 "gui.neoecoae_compat.workstation.status_line",
                 unit.format(tempK, 0) + " " + coolBadge,
@@ -599,9 +617,93 @@ public final class TieredWorkstationUI {
         tag.putLong("coolantMb", tank == null ? 0L : tank.getFluidAmount());
         tag.putLong("aeStored", (long) controller.getAECurrentPower());
         tag.putLong("aeMax", (long) controller.getAEMaxPower());
+        tag.putLong("gridAeStored", (long) controller.getGridStoredAe());
+        tag.putLong("gridAeMax", (long) controller.getGridMaxAe());
+        tag.putLong("chargeRate", controller.getMaxBufferChargePerTick());
+        tag.putBoolean("fluxAvail", controller.hasFluxStorageSupport());
         tag.putBoolean("fePref", controller.isFePreferred());
         tag.put("queue", controller.buildTasksSnapshot(queueOffset, QUEUE_ROWS));
         return tag;
+    }
+
+    private static String tierTag(int coolingTier) {
+        return switch (coolingTier) {
+            case 2 -> "T4";
+            case 6 -> "T6";
+            case 9 -> "T9";
+            default -> "BASE";
+        };
+    }
+
+    private static List<Component> buildParallelTooltip(WorkstationTier tier, CompoundTag st) {
+        long active = Math.max(0L, st.getLong("activeParallel"));
+        int max = Math.max(0, st.getInt("parallel"));
+        int coolTier = st.getInt("coolTier");
+        boolean tempEnabled = st.getBoolean("temperatureEnabled");
+        double pct = max <= 0 ? 0.0D : Math.min(100.0D, active * 100.0D / max);
+
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.translatable("gui.neoecoae_compat.workstation.parallel_bar_tip",
+            DisplayNumbers.grouped(active), DisplayNumbers.grouped(max), String.format("%.1f%%", pct))
+            .withStyle(ChatFormatting.AQUA));
+        lines.add(Component.translatable("gui.neoecoae_compat.workstation.parallel_tiers_header")
+            .withStyle(ChatFormatting.YELLOW));
+
+        var unit = NEClientConfig.temperatureUnit();
+        String t4Cond = tempEnabled ? "≥ " + unit.format(LargeWorkstationThermal.MIN_TEMPERATURE + 20.0D, 0) : "T4";
+        String t6Cond = tempEnabled ? "≥ " + unit.format(LargeWorkstationThermal.MIN_TEMPERATURE + 50.0D, 0) : "T6";
+        String t9Cond = tempEnabled ? "≥ " + unit.format(LargeWorkstationThermal.MIN_TEMPERATURE + 80.0D, 0) : "T9";
+
+        lines.add(parallelTierRow(coolTier == 0, "gui.neoecoae_compat.workstation.parallel_tier_base",
+            DisplayNumbers.grouped(tier.baseParallelism())));
+        lines.add(parallelTierRow(coolTier == 2, "gui.neoecoae_compat.workstation.parallel_tier_stage",
+            "T4", t4Cond, DisplayNumbers.grouped(tier.tier2Parallelism())));
+        lines.add(parallelTierRow(coolTier == 6, "gui.neoecoae_compat.workstation.parallel_tier_stage",
+            "T6", t6Cond, DisplayNumbers.grouped(tier.tier6Parallelism())));
+        lines.add(parallelTierRow(coolTier == 9, "gui.neoecoae_compat.workstation.parallel_tier_stage",
+            "T9", t9Cond, DisplayNumbers.grouped(tier.tier9Parallelism())));
+        return lines;
+    }
+
+    private static Component parallelTierRow(boolean active, String key, Object... args) {
+        String prefix = active ? "▶ " : "  ";
+        return Component.literal(prefix)
+            .append(Component.translatable(key, args))
+            .withStyle(active ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+    }
+
+    private static List<Component> buildEnergyTooltip(WorkstationTier tier, CompoundTag st) {
+        long stored = Math.max(0L, st.getLong("aeStored"));
+        long max = Math.max(1L, st.getLong("aeMax"));
+        double pct = Math.min(100.0D, stored * 100.0D / max);
+        long gridStored = Math.max(0L, st.getLong("gridAeStored"));
+        long gridMax = Math.max(0L, st.getLong("gridAeMax"));
+        long chargeRate = Math.max(0L, st.getLong("chargeRate"));
+        boolean fePref = st.getBoolean("fePref");
+        boolean fluxAvail = st.getBoolean("fluxAvail");
+
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.translatable("gui.neoecoae_compat.workstation.energy_bar_title")
+            .withStyle(ChatFormatting.GOLD));
+        lines.add(Component.translatable("gui.neoecoae_compat.workstation.energy_buffer_line",
+            DisplayNumbers.compact(stored), DisplayNumbers.compact(max), String.format("%.1f%%", pct))
+            .withStyle(ChatFormatting.AQUA));
+        if (gridMax > 0L) {
+            lines.add(Component.translatable("gui.neoecoae_compat.workstation.energy_grid_line",
+                DisplayNumbers.compact(gridStored), DisplayNumbers.compact(gridMax))
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+        } else {
+            lines.add(Component.translatable("gui.neoecoae_compat.workstation.energy_grid_offline")
+                .withStyle(ChatFormatting.RED));
+        }
+        String prioKey = fePref
+            ? (fluxAvail ? "gui.neoecoae_compat.workstation.energy_mode_fe_flux" : "gui.neoecoae_compat.workstation.energy_mode_fe")
+            : "gui.neoecoae_compat.workstation.energy_mode_ae";
+        lines.add(Component.translatable(prioKey).withStyle(ChatFormatting.GREEN));
+        lines.add(Component.translatable("gui.neoecoae_compat.workstation.energy_meta_line",
+            String.format("%.1fx", tier.energyMultiplier()), DisplayNumbers.compact(chargeRate))
+            .withStyle(ChatFormatting.GRAY));
+        return lines;
     }
 
     private static Component pauseText(int pause) {
@@ -635,7 +737,7 @@ public final class TieredWorkstationUI {
             : (tierBand == 0
                 ? Component.translatable("gui.neoecoae.workstation.band_regular")
                 : Component.translatable("gui.neoecoae.workstation.band", switch (tierBand) {
-                    case 2 -> "L4"; case 6 -> "L6"; case 9 -> "L9"; default -> "L" + tierBand;
+                    case 2 -> "T4"; case 6 -> "T6"; case 9 -> "T9"; default -> "T" + tierBand;
                 }));
         long limit = overheated ? 0L : Math.max(0L, state.getInt("parallel"));
 

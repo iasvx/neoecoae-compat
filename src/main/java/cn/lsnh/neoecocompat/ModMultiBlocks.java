@@ -29,17 +29,21 @@ public final class ModMultiBlocks {
         ResourceLocation.fromNamespaceAndPath("neoecoae", "large_integrated_working_station_smart_cooling_module");
 
     private static MultiBlockDefinition compactDefinition;
+    private static MultiBlockDefinition compactSmartCoolingDefinition;
     private static MultiBlockDefinition megaDefinition;
+    private static MultiBlockDefinition megaSmartCoolingDefinition;
+    private static MultiBlockDefinition megaDualBusDefinition;
+    private static MultiBlockDefinition megaDualBusSmartCoolingDefinition;
 
     private ModMultiBlocks() {}
 
     public static synchronized void registerDefinitions() {
         if (compactDefinition == null) {
-            compactDefinition = buildCompact();
+            compactDefinition = buildCompact(false);
             NEMultiBlocks.DEFINITIONS.add(compactDefinition);
         }
         if (megaDefinition == null) {
-            megaDefinition = buildMega();
+            megaDefinition = buildMega(false, false);
             NEMultiBlocks.DEFINITIONS.add(megaDefinition);
         }
     }
@@ -49,6 +53,52 @@ public final class ModMultiBlocks {
             registerDefinitions();
         }
         return tier == WorkstationTier.COMPACT ? compactDefinition : megaDefinition;
+    }
+
+    /**
+     * Returns the JEI / EMI preview variant for the given tier with optional Smart Cooling Module
+     * (at (1,1,1) for Compact, (1,2,2) for Mega) and optional 2nd Pattern Bus (at (1,1,2) for Mega).
+     */
+    public static synchronized MultiBlockDefinition forPreview(
+        WorkstationTier tier,
+        boolean smartCooling,
+        boolean dualBus
+    ) {
+        registerDefinitions();
+        if (tier == WorkstationTier.COMPACT) {
+            if (!smartCooling) return compactDefinition;
+            if (compactSmartCoolingDefinition == null) {
+                compactSmartCoolingDefinition = buildCompact(true);
+            }
+            return compactSmartCoolingDefinition;
+        }
+        if (!smartCooling && !dualBus) return megaDefinition;
+        if (smartCooling && !dualBus) {
+            if (megaSmartCoolingDefinition == null) {
+                megaSmartCoolingDefinition = buildMega(true, false);
+            }
+            return megaSmartCoolingDefinition;
+        }
+        if (!smartCooling) {
+            if (megaDualBusDefinition == null) {
+                megaDualBusDefinition = buildMega(false, true);
+            }
+            return megaDualBusDefinition;
+        }
+        if (megaDualBusSmartCoolingDefinition == null) {
+            megaDualBusSmartCoolingDefinition = buildMega(true, true);
+        }
+        return megaDualBusSmartCoolingDefinition;
+    }
+
+    private static BlockState smartCoolingPreviewState(BlockState fallback) {
+        Block smartCooling = BuiltInRegistries.BLOCK.getOptional(ECO_SMART_COOLING_ID).orElse(null);
+        if (smartCooling == null) return fallback;
+        BlockState state = smartCooling.defaultBlockState();
+        if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            state = state.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+        }
+        return state;
     }
 
     private static List<BlockState> smartCoolingAlternatives() {
@@ -79,7 +129,7 @@ public final class ModMultiBlocks {
     }
 
     /** Compact 2x2x2: controller at canonical anchor (1, 1, 0), footprint x=[0..1], y=[0..1], z=[0..1]. */
-    private static MultiBlockDefinition buildCompact() {
+    private static MultiBlockDefinition buildCompact(boolean previewSmartCooling) {
         BlockState casing = ModBlocks.COMPACT_CASING.get().defaultBlockState();
         BlockState controller = ModBlocks.COMPACT_CONTROLLER.get().defaultBlockState()
             .setValue(TieredWorkstationBlock.FACING, Direction.NORTH);
@@ -88,7 +138,7 @@ public final class ModMultiBlocks {
         BlockState outputHatch = ModBlocks.COMPACT_OUTPUT_HATCH.get().defaultBlockState();
         BlockState inputHatch = ModBlocks.COMPACT_INPUT_HATCH.get().defaultBlockState();
 
-        return MultiBlockDefinition.builder(ModBlocks.COMPACT_CONTROLLER)
+        var builder = MultiBlockDefinition.builder(ModBlocks.COMPACT_CONTROLLER)
             // Lower layer (y = 0)
             .setBlock(new BlockPos(0, 0, 0), casing)
             .setBlock(new BlockPos(1, 0, 0), iface)
@@ -97,8 +147,13 @@ public final class ModMultiBlocks {
             // Upper layer (y = 1)
             .setBlock(new BlockPos(0, 1, 0), casing)
             .setBlock(new BlockPos(1, 1, 0), controller)
-            .setBlock(new BlockPos(0, 1, 1), casing)
-            .setRequirement(new BlockPos(1, 1, 1), coolingOptionalRequirement(casing))
+            .setBlock(new BlockPos(0, 1, 1), casing);
+        if (previewSmartCooling) {
+            builder.setBlock(new BlockPos(1, 1, 1), smartCoolingPreviewState(casing));
+        } else {
+            builder.setRequirement(new BlockPos(1, 1, 1), coolingOptionalRequirement(casing));
+        }
+        return builder
             .onFormed(ModMultiBlocks::markPreviewFormed)
             .create(def -> {});
     }
@@ -108,7 +163,7 @@ public final class ModMultiBlocks {
      * Back face supports Pattern Bus #1 at (1, 0, 2), optional Pattern Bus #2 directly above at (1, 1, 2),
      * and optional ECO Smart Cooling Module at top back center (1, 2, 2) or (1, 1, 2).
      */
-    private static MultiBlockDefinition buildMega() {
+    private static MultiBlockDefinition buildMega(boolean previewSmartCooling, boolean previewDualBus) {
         BlockState casing = ModBlocks.MEGA_CASING.get().defaultBlockState();
         BlockState core = ModBlocks.MEGA_CORE.get().defaultBlockState();
         BlockState controller = ModBlocks.MEGA_CONTROLLER.get().defaultBlockState()
@@ -143,7 +198,11 @@ public final class ModMultiBlocks {
         }
         builder.setBlock(new BlockPos(-1, 1, 2), casing);
         builder.setBlock(new BlockPos(0, 1, 2), casing);
-        builder.setRequirement(new BlockPos(1, 1, 2), megaUpperBusSlotRequirement(casing, iface));
+        if (previewDualBus) {
+            builder.setBlock(new BlockPos(1, 1, 2), iface);
+        } else {
+            builder.setRequirement(new BlockPos(1, 1, 2), megaUpperBusSlotRequirement(casing, iface));
+        }
         builder.setBlock(new BlockPos(2, 1, 2), casing);
         builder.setBlock(new BlockPos(3, 1, 2), casing);
 
@@ -154,7 +213,13 @@ public final class ModMultiBlocks {
                 BlockPos p = new BlockPos(x, 2, z);
                 if (z == 0 && x == 1) builder.setBlock(p, controller);
                 else if (z == 1 && x >= 0 && x <= 2) builder.setBlock(p, core);
-                else if (z == 2 && x == 1) builder.setRequirement(p, coolingOptionalRequirement(casing));
+                else if (z == 2 && x == 1) {
+                    if (previewSmartCooling) {
+                        builder.setBlock(p, smartCoolingPreviewState(casing));
+                    } else {
+                        builder.setRequirement(p, coolingOptionalRequirement(casing));
+                    }
+                }
                 else builder.setBlock(p, casing);
             }
         }

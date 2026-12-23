@@ -6,6 +6,8 @@ import cn.dancingsnow.neoecoae.grid.crafting.display.format.DisplayNumbers;
 import cn.dancingsnow.neoecoae.gui.common.AE2TextField;
 import cn.dancingsnow.neoecoae.gui.common.ECOModularUI;
 import cn.dancingsnow.neoecoae.gui.common.FluidHatchInterfaceConfig;
+import cn.dancingsnow.neoecoae.gui.common.GuideButton;
+import cn.dancingsnow.neoecoae.gui.common.HostSideButtonBar;
 import cn.dancingsnow.neoecoae.integration.ae2.keyreuse.ECOKeyFactory;
 import cn.lsnh.neoecocompat.NeoEcoCompat;
 import com.lowdragmc.lowdraglib2.gui.slot.ItemHandlerSlot;
@@ -37,6 +39,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
@@ -308,8 +311,14 @@ public final class TieredHatchUI {
     private static UIElement basePanel(ResourceLocation atlas, String titleKey, Player player) {
         UIElement root = new UIElement();
         root.layout(l -> l.width(WIDTH).height(HEIGHT).paddingAll(0));
+        root.setOverflowVisible(true);
         root.style(s -> s.backgroundTexture(SpriteTexture.of(atlas).setSprite(0, 0, WIDTH, HEIGHT)));
         root.addChild(label(Component.translatable(titleKey), 8, 7, 160, 10, TEXT_DARK, 8));
+        if (ModList.get().isLoaded("guideme")) {
+            root.addChild(HostSideButtonBar.left(
+                GuideButton.create(player, "neoecoae_compat:neoecoae_compat_intro/cooling_hatches.md")
+            ));
+        }
 
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {

@@ -210,6 +210,24 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     public int getLastPauseReason() { return lastPauseReason; }
     public IItemHandlerModifiable getModuleInventory() { return moduleInventory; }
 
+    public double getGridStoredAe() {
+        var grid = getMainNode().getGrid();
+        return grid == null ? 0.0D : Math.max(0.0D, grid.getEnergyService().getStoredPower());
+    }
+
+    public double getGridMaxAe() {
+        var grid = getMainNode().getGrid();
+        return grid == null ? 0.0D : Math.max(0.0D, grid.getEnergyService().getMaxStoredPower());
+    }
+
+    public long getMaxBufferChargePerTick() {
+        return Math.max(256_000L, (long) (getAEMaxPower() * 0.05D));
+    }
+
+    public boolean hasFluxStorageSupport() {
+        return WorkstationFluxEnergy.available();
+    }
+
     public boolean hasSmartCoolingModule() {
         return getSmartCoolingModule() != null;
     }

@@ -14,7 +14,9 @@
   "client": [
     "LargeWorkstationRecipeDisplayMixin",
     "LargeWorkingStationCategoryMixin",
-    "SlotPositionAccessor"
+    "SlotPositionAccessor",
+    "MultiBlockPreviewInfoMixin",
+    "MultiBlockInfoWrapperMixin"
   ],
   "injectors": {
     "defaultRequire": 0

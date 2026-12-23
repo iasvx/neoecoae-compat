@@ -328,68 +328,67 @@ def make_mega_core_ctm_tile(mask: int) -> Image.Image:
     px[7, 8] = ECO_L9_WHITE
     px[8, 8] = ECO_CYAN_HI
 
-    # Bold stepped mounting flange + centered glowing power docking couplers on non-core edges!
-    # px 0: dark-indigo docking groove (meets casing's docking bracket seamlessly!)
-    # px 1: crisp bright silver structural flange with cyan power coupler at center (6..9)
-    # px 2: deep navy-indigo glass shadow
+    # Smooth chamfered aerospace bezel transitioning monotonically from Mega Casing ceramic -> titanium -> indigo glass!
+    # Monotonic luminance ramp across seam: Casing(214->186->150) | Core(122->88->65->36 navy)
+    # Centered 2px cyan/blue energy conduit bridges directly into the core rails.
     if not up:
         for x in range(16):
-            px[x, 0] = ECO_INDIGO
-            px[x, 1] = ECO_CYAN if (6 <= x <= 9) else ECO_SILVER_HI
-            px[x, 2] = ECO_INDIGO_DK
+            px[x, 0] = ECO_CYAN if (7 <= x <= 8) else ECO_STEEL_DARK
+            px[x, 1] = ECO_BLUE if (7 <= x <= 8) else ECO_INDIGO_MID
+            px[x, 2] = ECO_INDIGO_MID if (7 <= x <= 8) else ECO_INDIGO
     if not down:
         for x in range(16):
-            px[x, 15] = ECO_INDIGO
-            px[x, 14] = ECO_CYAN if (6 <= x <= 9) else ECO_SILVER
-            px[x, 13] = ECO_INDIGO_DK
+            px[x, 15] = ECO_CYAN if (7 <= x <= 8) else ECO_STEEL_DEEP
+            px[x, 14] = ECO_BLUE if (7 <= x <= 8) else ECO_INDIGO_MID
+            px[x, 13] = ECO_INDIGO_MID if (7 <= x <= 8) else ECO_INDIGO
     if not left:
         for y in range(16):
-            px[0, y] = ECO_INDIGO
-            px[1, y] = ECO_CYAN if (6 <= y <= 9) else ECO_SILVER_HI
-            px[2, y] = ECO_INDIGO_DK
+            px[0, y] = ECO_CYAN if (7 <= y <= 8) else ECO_STEEL_DARK
+            px[1, y] = ECO_BLUE if (7 <= y <= 8) else ECO_INDIGO_MID
+            px[2, y] = ECO_INDIGO_MID if (7 <= y <= 8) else ECO_INDIGO
     if not right:
         for y in range(16):
-            px[15, y] = ECO_INDIGO
-            px[14, y] = ECO_CYAN if (6 <= y <= 9) else ECO_SILVER
-            px[13, y] = ECO_INDIGO_DK
+            px[15, y] = ECO_CYAN if (7 <= y <= 8) else ECO_STEEL_DEEP
+            px[14, y] = ECO_BLUE if (7 <= y <= 8) else ECO_INDIGO_MID
+            px[13, y] = ECO_INDIGO_MID if (7 <= y <= 8) else ECO_INDIGO
 
-    # Crisp corner bolts on outer core corners
-    for cond, cx, cy in [
-        (not up and not left, 1, 1),
-        (not up and not right, 14, 1),
-        (not down and not left, 1, 14),
-        (not down and not right, 14, 14),
+    # Softly blended corner transitions on outer core corners
+    for cond, cx, cy, ix, iy in [
+        (not up and not left, 0, 0, 1, 1),
+        (not up and not right, 15, 0, 14, 1),
+        (not down and not left, 0, 15, 1, 14),
+        (not down and not right, 15, 15, 14, 14),
     ]:
         if cond:
-            px[cx, cy] = ECO_WHITE
+            px[cx, cy] = ECO_STEEL_MID
+            px[ix, iy] = ECO_STEEL_DARK
 
     return img
 
 
 def make_mega_core_dock_overlays():
     """
-    Subtle 2-pixel ECO power-docking collar rendered on Mega Casings ONLY on edges
-    directly touching a Mega Superconducting Core, so the Core chamber visibly locks
-    and feeds energy into the surrounding smooth ceramic hull!
+    Smooth flush chamfered transition collar rendered on Mega Casings ONLY on edges
+    directly touching a Mega Superconducting Core. Creates a continuous satin ceramic
+    -> brushed silver -> titanium ramp straight into the Core bezel with a subtle cyan bridge.
     """
-    # Base template for UP edge (y = 0..2), then rotate for right / down / left
     up_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     px = up_img.load()
     for x in range(16):
-        px[x, 0] = ECO_STEEL_DARK
-        px[x, 1] = ECO_SILVER_HI
-    # Centered dark-indigo power clamp + glowing cyan/violet bus stub plugging into Core's coupler
-    for x in range(5, 11):
-        px[x, 0] = ECO_INDIGO
-        px[x, 1] = ECO_INDIGO_MID
+        px[x, 0] = ECO_STEEL_MID
+        px[x, 1] = ECO_SILVER
+        px[x, 2] = ECO_CERAMIC_SH
+    # Subtle flush cyan/silver energy conduit in center (6..9) feeding the Core's center rail
+    px[6, 0] = ECO_STEEL_DARK
+    px[9, 0] = ECO_STEEL_DARK
     px[7, 0] = ECO_CYAN
     px[8, 0] = ECO_CYAN
-    px[7, 1] = ECO_L9_VIOLET
-    px[8, 1] = ECO_L9_VIOLET
-    px[6, 2] = ECO_STEEL_MID
-    px[7, 2] = ECO_STEEL_DARK
-    px[8, 2] = ECO_STEEL_DARK
-    px[9, 2] = ECO_STEEL_MID
+    px[7, 1] = ECO_BLUE
+    px[8, 1] = ECO_BLUE
+    px[6, 1] = ECO_STEEL_MID
+    px[9, 1] = ECO_STEEL_MID
+    px[7, 2] = ECO_SILVER
+    px[8, 2] = ECO_SILVER
 
     up_img.save(CTM_DIR / "overlay_mega_dock_up.png")
     up_img.transpose(Image.ROTATE_270).save(CTM_DIR / "overlay_mega_dock_right.png")
@@ -669,20 +668,30 @@ def generate_gui_atlas(filename: str, is_mega: bool):
 
     draw_bevel_box(draw, 176, 26, 65, 48, fill=PANEL_MID, tl=SH, br=HI)
 
-    draw_bevel_box(draw, 178, 78, 12, 48, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
-    draw.rectangle([180, 80, 187, 123], fill=(42, 46, 62, 255))
+    # Right Mid Telemetry Strip (x = 176..241):
+    # Thermometer (177..186) | Energy Bar (189..198) | Input Tank (201..218) | Output Tank (221..238)
+    draw_bevel_box(draw, 177, 78, 10, 48, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
+    draw.rectangle([179, 80, 184, 123], fill=(42, 46, 62, 255))
     for ty in range(84, 122, 6):
-        draw.line([(185, ty), (187, ty)], fill=(210, 214, 228, 255))
-    draw_bevel_box(draw, 195, 78, 20, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
-    for ty in range(84, 124, 6):
-        draw.line([(209, ty), (213, ty)], fill=(230, 232, 242, 255))
-    draw_bevel_box(draw, 220, 78, 20, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
-    for ty in range(84, 124, 6):
-        draw.line([(234, ty), (238, ty)], fill=(230, 232, 242, 255))
+        draw.line([(183, ty), (184, ty)], fill=(210, 214, 228, 255))
 
-    draw.rectangle([183, 126, 185, 130], fill=SH)
-    draw.rectangle([204, 126, 206, 130], fill=SH)
-    draw.rectangle([229, 126, 231, 130], fill=SH)
+    draw_bevel_box(draw, 189, 78, 10, 48, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
+    draw.rectangle([191, 80, 196, 123], fill=(32, 36, 54, 255))
+    for ty in range(84, 122, 6):
+        draw.line([(195, ty), (196, ty)], fill=(190, 210, 240, 255))
+
+    draw_bevel_box(draw, 201, 78, 18, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
+    for ty in range(84, 124, 6):
+        draw.line([(213, ty), (216, ty)], fill=(230, 232, 242, 255))
+
+    draw_bevel_box(draw, 221, 78, 18, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
+    for ty in range(84, 124, 6):
+        draw.line([(233, ty), (236, ty)], fill=(230, 232, 242, 255))
+
+    draw.rectangle([181, 126, 182, 130], fill=SH)
+    draw.rectangle([193, 126, 194, 130], fill=SH)
+    draw.rectangle([209, 126, 210, 130], fill=SH)
+    draw.rectangle([229, 126, 230, 130], fill=SH)
 
     for row in range(3):
         for col in range(9):

@@ -43,6 +43,14 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             return CompatMixinPlugin.class.getClassLoader()
                 .getResource("cn/dancingsnow/neoecoae/integration/ae2/ECOExternalProviderBlocking.class") != null;
         }
+        if (mixinClassName.endsWith("MultiBlockPreviewInfoMixin")) {
+            return CompatMixinPlugin.class.getClassLoader()
+                .getResource("cn/dancingsnow/neoecoae/integration/common/xei/multiblock/MultiBlockPreviewInfo.class") != null;
+        }
+        if (mixinClassName.endsWith("MultiBlockInfoWrapperMixin")) {
+            return CompatMixinPlugin.class.getClassLoader()
+                .getResource("cn/dancingsnow/neoecoae/integration/common/xei/multiblock/MultiBlockInfoWrapper.class") != null;
+        }
         return true;
     }
 

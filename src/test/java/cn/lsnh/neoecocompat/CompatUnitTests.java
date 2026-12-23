@@ -627,6 +627,23 @@ class CompatUnitTests {
                 "Mega mid back center (1,1,2) must accept ECO Smart Cooling Module when 2nd bus is absent");
             assertFalse(plannedByPos.get(new BlockPos(2, 1, 2)).requirement().accepts(smartBlock.defaultBlockState()),
                 "Mega old (2,1,2) position must now be regular casing only");
+
+            // Verify JEI / EMI preview variants (Compact Smart Cooling, Mega Smart Cooling + Dual Bus)
+            var compactCoolCtx = new cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlanContext(0);
+            ModMultiBlocks.forPreview(WorkstationTier.COMPACT, true, false).createLevel(compactCoolCtx);
+            assertTrue(compactCoolCtx.getPlannedBlocks().stream()
+                .anyMatch(pb -> pb.relativePos().equals(new BlockPos(1, 1, 1)) && pb.targetState().is(smartBlock)),
+                "Compact Smart Cooling preview must place ECO Smart Cooling Module at (1,1,1)");
+
+            var megaFullCtx = new cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlanContext(0);
+            ModMultiBlocks.forPreview(WorkstationTier.MEGA, true, true).createLevel(megaFullCtx);
+            assertTrue(megaFullCtx.getPlannedBlocks().stream()
+                .anyMatch(pb -> pb.relativePos().equals(new BlockPos(1, 2, 2)) && pb.targetState().is(smartBlock)),
+                "Mega Smart Cooling preview must place ECO Smart Cooling Module at (1,2,2)");
+            long megaBusCount = megaFullCtx.getPlannedBlocks().stream()
+                .filter(pb -> pb.targetState().is(ModBlocks.MEGA_INTERFACE.get()))
+                .count();
+            assertEquals(2L, megaBusCount, "Mega Dual Bus preview must place 2 Mega Pattern Buses");
         });
 
         // Verify all 6 Mega large-workstation recipes decode cleanly against real registries
@@ -660,6 +677,41 @@ class CompatUnitTests {
             for (Path file : jsonFiles) {
                 String content = Files.readString(file);
                 assertDoesNotThrow(() -> JsonParser.parseString(content), "Invalid JSON: " + file);
+            }
+        }
+    }
+
+    @Test
+    void guideMePagesCoverAllModItemsInEnglishAndChinese() throws IOException {
+        Path resourcesDir = Files.isDirectory(Path.of("src/main/resources"))
+            ? Path.of("src/main/resources")
+            : Path.of("../../src/main/resources");
+        List<String> pages = List.of(
+            "index.md",
+            "upgrade_cards.md",
+            "compact_workstation.md",
+            "mega_workstation.md",
+            "cooling_hatches.md"
+        );
+        List<String> expectedItemIds = new java.util.ArrayList<>();
+        expectedItemIds.add(ModItems.ENDERIO_CARD_ID.toString());
+        expectedItemIds.add(ModItems.MEKANISM_CARD_ID.toString());
+        for (var block : ModBlocks.allBlocks()) {
+            expectedItemIds.add(block.getId().toString());
+        }
+
+        for (String localeDir : List.of("assets/neoecoae_compat/ae2guide/neoecoae_compat_intro",
+            "assets/neoecoae_compat/ae2guide/_zh_cn/neoecoae_compat_intro")) {
+            StringBuilder combined = new StringBuilder();
+            for (String page : pages) {
+                Path p = resourcesDir.resolve(localeDir).resolve(page);
+                assertTrue(Files.isRegularFile(p), "Missing GuideME page: " + p);
+                combined.append(Files.readString(p)).append('\n');
+            }
+            String allText = combined.toString();
+            for (String itemId : expectedItemIds) {
+                assertTrue(allText.contains("- " + itemId),
+                    "GuideME (" + localeDir + ") missing item_ids mapping for " + itemId);
             }
         }
     }
