@@ -1,38 +1,168 @@
 package cn.lsnh.neoecocompat;
 
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipes;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+@EventBusSubscriber(modid = NeoEcoCompat.MOD_ID)
 public final class CompatConfig {
     public static final ModConfigSpec SPEC;
 
+    // Ender IO
+    public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_ALLOY_SMELTING;
     public static final ModConfigSpec.BooleanValue ENDERIO_INCLUDE_SMELTING;
+
+    // Mekanism (item / fluid)
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CRUSHING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_ENRICHING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SMELTING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_COMBINING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SAWING;
     public static final ModConfigSpec.BooleanValue MEKANISM_ALLOW_PROBABILISTIC_SAWMILL;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_EVAPORATING;
+
+    // Mekanism (chemical - requires Applied Mekanistics)
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_METALLURGIC_INFUSING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_COMPRESSING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PURIFYING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_INJECTING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_NUCLEOSYNTHESIZING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_REACTION;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_OXIDIZING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CHEMICAL_CONVERSION;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CRYSTALLIZING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_DISSOLUTION;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_WASHING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CHEMICAL_INFUSING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_ACTIVATING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_CENTRIFUGING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SEPARATING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_ROTARY;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PIGMENT_EXTRACTING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PIGMENT_MIXING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PAINTING;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
-        builder.push("enderio");
+        builder.translation("neoecoae_compat.configuration.enderio").push("enderio");
+        ENDERIO_INCLUDE_ALLOY_SMELTING = builder
+            .comment("Adapt Ender IO Alloy Smelter recipes (enderio:alloy_smelting).")
+            .translation("neoecoae_compat.configuration.enderio.includeAlloySmelting")
+            .define("includeAlloySmelting", true);
         ENDERIO_INCLUDE_SMELTING = builder
             .comment("Include Ender IO Alloy Smelter smelting-flagged recipes (isSmelting = true) alongside alloying recipes.")
+            .translation("neoecoae_compat.configuration.enderio.includeSmeltingRecipes")
             .define("includeSmeltingRecipes", true);
         builder.pop();
 
-        builder.push("mekanism");
+        builder.translation("neoecoae_compat.configuration.mekanism").push("mekanism");
+        MEKANISM_INCLUDE_CRUSHING = builder
+            .comment("Adapt Mekanism Crusher recipes (mekanism:crushing).")
+            .translation("neoecoae_compat.configuration.mekanism.includeCrushing")
+            .define("includeCrushing", true);
+        MEKANISM_INCLUDE_ENRICHING = builder
+            .comment("Adapt Mekanism Enrichment Chamber recipes (mekanism:enriching).")
+            .translation("neoecoae_compat.configuration.mekanism.includeEnriching")
+            .define("includeEnriching", true);
         MEKANISM_INCLUDE_SMELTING = builder
             .comment("Include explicit mekanism:smelting recipes (does not import vanilla minecraft:smelting recipes).")
+            .translation("neoecoae_compat.configuration.mekanism.includeSmeltingRecipes")
             .define("includeSmeltingRecipes", true);
+        MEKANISM_INCLUDE_COMBINING = builder
+            .comment("Adapt Mekanism Combiner recipes (mekanism:combining). Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includeCombining")
+            .define("includeCombining", false);
+        MEKANISM_INCLUDE_SAWING = builder
+            .comment("Adapt Mekanism Precision Sawmill recipes (mekanism:sawing). Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSawing")
+            .define("includeSawing", false);
         MEKANISM_ALLOW_PROBABILISTIC_SAWMILL = builder
-            .comment("Adapt Mekanism Precision Sawmill recipes with < 100% secondary output chance using their guaranteed main output only. Recipes with >= 100% secondary chance always include both outputs.")
+            .comment("When sawing is enabled, adapt Precision Sawmill recipes with < 100% secondary chance using their guaranteed main output only.")
+            .translation("neoecoae_compat.configuration.mekanism.allowProbabilisticSawmillMainOnly")
             .define("allowProbabilisticSawmillMainOnly", true);
+        MEKANISM_INCLUDE_EVAPORATING = builder
+            .comment("Adapt Mekanism Thermal Evaporation recipes (mekanism:evaporating).")
+            .translation("neoecoae_compat.configuration.mekanism.includeEvaporating")
+            .define("includeEvaporating", true);
+        MEKANISM_INCLUDE_METALLURGIC_INFUSING = builder
+            .comment("Adapt Mekanism Metallurgic Infuser recipes (mekanism:metallurgic_infusing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeMetallurgicInfusing")
+            .define("includeMetallurgicInfusing", true);
+        MEKANISM_INCLUDE_COMPRESSING = builder
+            .comment("Adapt Mekanism Osmium Compressor recipes (mekanism:compressing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeCompressing")
+            .define("includeCompressing", true);
+        MEKANISM_INCLUDE_PURIFYING = builder
+            .comment("Adapt Mekanism Purification Chamber recipes (mekanism:purifying) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includePurifying")
+            .define("includePurifying", true);
+        MEKANISM_INCLUDE_INJECTING = builder
+            .comment("Adapt Mekanism Chemical Injection Chamber recipes (mekanism:injecting) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeInjecting")
+            .define("includeInjecting", true);
+        MEKANISM_INCLUDE_NUCLEOSYNTHESIZING = builder
+            .comment("Adapt Mekanism Antiprotonic Nucleosynthesizer recipes (mekanism:nucleosynthesizing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeNucleosynthesizing")
+            .define("includeNucleosynthesizing", true);
+        MEKANISM_INCLUDE_REACTION = builder
+            .comment("Adapt Mekanism Pressurized Reaction Chamber recipes (mekanism:reaction) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeReaction")
+            .define("includeReaction", true);
+        MEKANISM_INCLUDE_OXIDIZING = builder
+            .comment("Adapt Mekanism Chemical Oxidizer recipes (mekanism:oxidizing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeOxidizing")
+            .define("includeOxidizing", true);
         MEKANISM_INCLUDE_CHEMICAL_CONVERSION = builder
             .comment("Adapt Mekanism chemical_conversion recipes (e.g. Enriched Redstone -> Redstone chemical) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeChemicalConversion")
             .define("includeChemicalConversion", true);
+        MEKANISM_INCLUDE_CRYSTALLIZING = builder
+            .comment("Adapt Mekanism Chemical Crystallizer recipes (mekanism:crystallizing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeCrystallizing")
+            .define("includeCrystallizing", true);
+        MEKANISM_INCLUDE_DISSOLUTION = builder
+            .comment("Adapt Mekanism Chemical Dissolution Chamber recipes (mekanism:dissolution) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeDissolution")
+            .define("includeDissolution", true);
+        MEKANISM_INCLUDE_WASHING = builder
+            .comment("Adapt Mekanism Chemical Washer recipes (mekanism:washing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeWashing")
+            .define("includeWashing", true);
+        MEKANISM_INCLUDE_CHEMICAL_INFUSING = builder
+            .comment("Adapt Mekanism Chemical Infuser recipes (mekanism:chemical_infusing) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeChemicalInfusing")
+            .define("includeChemicalInfusing", true);
+        MEKANISM_INCLUDE_ACTIVATING = builder
+            .comment("Adapt Mekanism Solar Neutron Activator recipes (mekanism:activating) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeActivating")
+            .define("includeActivating", true);
+        MEKANISM_INCLUDE_CENTRIFUGING = builder
+            .comment("Adapt Mekanism Isotopic Centrifuge recipes (mekanism:centrifuging) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeCentrifuging")
+            .define("includeCentrifuging", true);
+        MEKANISM_INCLUDE_SEPARATING = builder
+            .comment("Adapt Mekanism Electrolytic Separator recipes (mekanism:separating) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSeparating")
+            .define("includeSeparating", true);
         MEKANISM_INCLUDE_ROTARY = builder
             .comment("Adapt Mekanism Rotary Condensentrator recipes (both Decondensentrating Fluid -> Chemical and Condensentrating Chemical -> Fluid directions) when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeRotary")
             .define("includeRotary", true);
+        MEKANISM_INCLUDE_PIGMENT_EXTRACTING = builder
+            .comment("Adapt Mekanism Pigment Extractor recipes (mekanism:pigment_extracting) when Applied Mekanistics is loaded. Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includePigmentExtracting")
+            .define("includePigmentExtracting", false);
+        MEKANISM_INCLUDE_PIGMENT_MIXING = builder
+            .comment("Adapt Mekanism Pigment Mixer recipes (mekanism:pigment_mixing) when Applied Mekanistics is loaded. Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includePigmentMixing")
+            .define("includePigmentMixing", false);
+        MEKANISM_INCLUDE_PAINTING = builder
+            .comment("Adapt Mekanism Painting Machine recipes (mekanism:painting) when Applied Mekanistics is loaded. Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includePainting")
+            .define("includePainting", false);
         builder.pop();
 
         SPEC = builder.build();
@@ -40,23 +170,44 @@ public final class CompatConfig {
 
     private CompatConfig() {}
 
-    public static boolean enderioIncludeSmelting() {
-        return SPEC.isLoaded() ? ENDERIO_INCLUDE_SMELTING.get() : true;
+    @SubscribeEvent
+    public static void onConfigReload(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == SPEC) {
+            LargeWorkstationRecipes.invalidate();
+        }
     }
 
-    public static boolean mekanismIncludeSmelting() {
-        return SPEC.isLoaded() ? MEKANISM_INCLUDE_SMELTING.get() : true;
+    private static boolean read(ModConfigSpec.BooleanValue value, boolean fallback) {
+        return SPEC.isLoaded() ? value.get() : fallback;
     }
 
-    public static boolean mekanismAllowProbabilisticSawmill() {
-        return SPEC.isLoaded() ? MEKANISM_ALLOW_PROBABILISTIC_SAWMILL.get() : true;
-    }
+    public static boolean enderioIncludeAlloySmelting() { return read(ENDERIO_INCLUDE_ALLOY_SMELTING, true); }
+    public static boolean enderioIncludeSmelting() { return read(ENDERIO_INCLUDE_SMELTING, true); }
 
-    public static boolean mekanismIncludeChemicalConversion() {
-        return SPEC.isLoaded() ? MEKANISM_INCLUDE_CHEMICAL_CONVERSION.get() : true;
-    }
-
-    public static boolean mekanismIncludeRotary() {
-        return SPEC.isLoaded() ? MEKANISM_INCLUDE_ROTARY.get() : true;
-    }
+    public static boolean mekanismIncludeCrushing() { return read(MEKANISM_INCLUDE_CRUSHING, true); }
+    public static boolean mekanismIncludeEnriching() { return read(MEKANISM_INCLUDE_ENRICHING, true); }
+    public static boolean mekanismIncludeSmelting() { return read(MEKANISM_INCLUDE_SMELTING, true); }
+    public static boolean mekanismIncludeCombining() { return read(MEKANISM_INCLUDE_COMBINING, false); }
+    public static boolean mekanismIncludeSawing() { return read(MEKANISM_INCLUDE_SAWING, false); }
+    public static boolean mekanismAllowProbabilisticSawmill() { return read(MEKANISM_ALLOW_PROBABILISTIC_SAWMILL, true); }
+    public static boolean mekanismIncludeEvaporating() { return read(MEKANISM_INCLUDE_EVAPORATING, true); }
+    public static boolean mekanismIncludeMetallurgicInfusing() { return read(MEKANISM_INCLUDE_METALLURGIC_INFUSING, true); }
+    public static boolean mekanismIncludeCompressing() { return read(MEKANISM_INCLUDE_COMPRESSING, true); }
+    public static boolean mekanismIncludePurifying() { return read(MEKANISM_INCLUDE_PURIFYING, true); }
+    public static boolean mekanismIncludeInjecting() { return read(MEKANISM_INCLUDE_INJECTING, true); }
+    public static boolean mekanismIncludeNucleosynthesizing() { return read(MEKANISM_INCLUDE_NUCLEOSYNTHESIZING, true); }
+    public static boolean mekanismIncludeReaction() { return read(MEKANISM_INCLUDE_REACTION, true); }
+    public static boolean mekanismIncludeOxidizing() { return read(MEKANISM_INCLUDE_OXIDIZING, true); }
+    public static boolean mekanismIncludeChemicalConversion() { return read(MEKANISM_INCLUDE_CHEMICAL_CONVERSION, true); }
+    public static boolean mekanismIncludeCrystallizing() { return read(MEKANISM_INCLUDE_CRYSTALLIZING, true); }
+    public static boolean mekanismIncludeDissolution() { return read(MEKANISM_INCLUDE_DISSOLUTION, true); }
+    public static boolean mekanismIncludeWashing() { return read(MEKANISM_INCLUDE_WASHING, true); }
+    public static boolean mekanismIncludeChemicalInfusing() { return read(MEKANISM_INCLUDE_CHEMICAL_INFUSING, true); }
+    public static boolean mekanismIncludeActivating() { return read(MEKANISM_INCLUDE_ACTIVATING, true); }
+    public static boolean mekanismIncludeCentrifuging() { return read(MEKANISM_INCLUDE_CENTRIFUGING, true); }
+    public static boolean mekanismIncludeSeparating() { return read(MEKANISM_INCLUDE_SEPARATING, true); }
+    public static boolean mekanismIncludeRotary() { return read(MEKANISM_INCLUDE_ROTARY, true); }
+    public static boolean mekanismIncludePigmentExtracting() { return read(MEKANISM_INCLUDE_PIGMENT_EXTRACTING, false); }
+    public static boolean mekanismIncludePigmentMixing() { return read(MEKANISM_INCLUDE_PIGMENT_MIXING, false); }
+    public static boolean mekanismIncludePainting() { return read(MEKANISM_INCLUDE_PAINTING, false); }
 }

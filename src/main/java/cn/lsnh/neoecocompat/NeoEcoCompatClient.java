@@ -6,13 +6,20 @@ import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceMenu;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceScreen;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
+@Mod(value = NeoEcoCompat.MOD_ID, dist = Dist.CLIENT)
 @EventBusSubscriber(modid = NeoEcoCompat.MOD_ID, value = Dist.CLIENT)
 public final class NeoEcoCompatClient {
-    private NeoEcoCompatClient() {}
+    public NeoEcoCompatClient(ModContainer container) {
+        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+    }
 
     @SubscribeEvent
     public static void registerScreens(RegisterMenuScreensEvent event) {

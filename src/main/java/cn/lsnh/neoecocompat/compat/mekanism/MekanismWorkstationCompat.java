@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Mekanism machine recipe compatibility for NeoECOAE Large Integrated Working Station.
@@ -66,64 +67,61 @@ public final class MekanismWorkstationCompat {
     public static void register(boolean appMekLoaded) {
         Set<ResourceLocation> supportedTypes = new LinkedHashSet<>();
 
-        // Always-available item/fluid Mekanism machines
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRUSHING,
+        // Always-available item/fluid Mekanism machines (all individually toggleable in CompatConfig)
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRUSHING, CompatConfig::mekanismIncludeCrushing,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_CRUSHING, 200, 50L));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ENRICHING,
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ENRICHING, CompatConfig::mekanismIncludeEnriching,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_ENRICHING, 200, 50L));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SMELTING,
-            (h, r) -> {
-                if (!CompatConfig.mekanismIncludeSmelting()) {
-                    throw new IllegalArgumentException("Mekanism smelting disabled by config: " + h.id());
-                }
-                return adaptItemToItem(h, MekanismRecipeTypes.NAME_SMELTING, 200, 50L);
-            });
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMBINING,
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SMELTING, CompatConfig::mekanismIncludeSmelting,
+            (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_SMELTING, 200, 50L));
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMBINING, CompatConfig::mekanismIncludeCombining,
             (h, r) -> adaptCombiner(h));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SAWING,
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SAWING, CompatConfig::mekanismIncludeSawing,
             (h, r) -> adaptSawmill(h));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_EVAPORATING,
+        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_EVAPORATING, CompatConfig::mekanismIncludeEvaporating,
             (h, r) -> adaptFluidToFluid(h, MekanismRecipeTypes.NAME_EVAPORATING, 1, 200L));
 
         // Chemical Mekanism machines (requires Applied Mekanistics for MekanismKey support)
         if (appMekLoaded) {
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, CompatConfig::mekanismIncludeMetallurgicInfusing,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, 200, 50L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMPRESSING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMPRESSING, CompatConfig::mekanismIncludeCompressing,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_COMPRESSING, 200, 100L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PURIFYING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PURIFYING, CompatConfig::mekanismIncludePurifying,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_PURIFYING, 200, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_INJECTING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_INJECTING, CompatConfig::mekanismIncludeInjecting,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_INJECTING, 200, 400L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_NUCLEOSYNTHESIZING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_NUCLEOSYNTHESIZING, CompatConfig::mekanismIncludeNucleosynthesizing,
                 (h, r) -> adaptNucleosynthesizing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_REACTION,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_REACTION, CompatConfig::mekanismIncludeReaction,
                 (h, r) -> adaptPressurizedReaction(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_OXIDIZING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_OXIDIZING, CompatConfig::mekanismIncludeOxidizing,
                 (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_OXIDIZING, 100, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION,
-                (h, r) -> {
-                    if (!CompatConfig.mekanismIncludeChemicalConversion()) {
-                        throw new IllegalArgumentException("Mekanism chemical_conversion disabled by config: " + h.id());
-                    }
-                    return adaptItemToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, 20, 50L);
-                });
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRYSTALLIZING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, CompatConfig::mekanismIncludeChemicalConversion,
+                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, 20, 50L));
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRYSTALLIZING, CompatConfig::mekanismIncludeCrystallizing,
                 (h, r) -> adaptCrystallizing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_DISSOLUTION,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_DISSOLUTION, CompatConfig::mekanismIncludeDissolution,
                 (h, r) -> adaptDissolution(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_WASHING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_WASHING, CompatConfig::mekanismIncludeWashing,
                 (h, r) -> adaptWashing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING, CompatConfig::mekanismIncludeChemicalInfusing,
                 (h, r) -> adaptBiChemicalToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ACTIVATING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ACTIVATING, CompatConfig::mekanismIncludeActivating,
                 (h, r) -> adaptChemicalToChemical(h, MekanismRecipeTypes.NAME_ACTIVATING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CENTRIFUGING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CENTRIFUGING, CompatConfig::mekanismIncludeCentrifuging,
                 (h, r) -> adaptChemicalToChemical(h, MekanismRecipeTypes.NAME_CENTRIFUGING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SEPARATING,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SEPARATING, CompatConfig::mekanismIncludeSeparating,
                 (h, r) -> adaptSeparating(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ROTARY,
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ROTARY, CompatConfig::mekanismIncludeRotary,
                 (h, r) -> adaptRotary(h));
+            // Pigment machines (disabled by default in CompatConfig, toggleable by players)
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING, CompatConfig::mekanismIncludePigmentExtracting,
+                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING, 100, 100L));
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PIGMENT_MIXING, CompatConfig::mekanismIncludePigmentMixing,
+                (h, r) -> adaptBiChemicalToChemical(h, MekanismRecipeTypes.NAME_PIGMENT_MIXING, 1, 200L));
+            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PAINTING, CompatConfig::mekanismIncludePainting,
+                (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_PAINTING, 100, 100L));
         }
 
         ECOWorkstationModules.register(DEFAULT_PRIORITY, new ECOWorkstationModules.Module(
@@ -143,6 +141,7 @@ public final class MekanismWorkstationCompat {
     private static void registerAdapter(
         Set<ResourceLocation> supportedTypes,
         ResourceLocation sourceType,
+        BooleanSupplier enabledCheck,
         ECOWorkstationRecipeAdapters.Adapter adapter
     ) {
         supportedTypes.add(sourceType);
@@ -150,7 +149,12 @@ public final class MekanismWorkstationCompat {
             NeoEcoCompat.id("mekanism_" + sourceType.getPath()),
             DEFAULT_PRIORITY,
             sourceType,
-            adapter
+            (holder, registries) -> {
+                if (!enabledCheck.getAsBoolean()) {
+                    throw new IllegalArgumentException("Mekanism recipe type disabled by config: " + sourceType);
+                }
+                return adapter.adapt(holder, registries);
+            }
         );
     }
 

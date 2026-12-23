@@ -60,6 +60,9 @@ public final class EnderIOWorkstationCompat {
     }
 
     static LargeWorkstationRecipe adaptAlloySmelting(RecipeHolder<?> holder, HolderLookup.Provider registries) {
+        if (!CompatConfig.enderioIncludeAlloySmelting()) {
+            throw new IllegalArgumentException("Ender IO alloy smelting disabled by config: " + holder.id());
+        }
         if (!(holder.value() instanceof AlloySmeltingRecipe recipe)) {
             throw new IllegalArgumentException("Expected AlloySmeltingRecipe for " + holder.id());
         }

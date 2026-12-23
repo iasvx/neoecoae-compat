@@ -925,8 +925,14 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         tickThermal();
 
         boolean hadWork = !pendingBatches.isEmpty();
-        if (hadWork && getMainNode().isActive()) {
-            tickBatches();
+        if (getMainNode().isActive()) {
+            var grid = getMainNode().getGrid();
+            if (grid != null) {
+                if (hadWork) {
+                    tickBatches();
+                }
+                chargePowerBuffer(grid);
+            }
         }
 
         boolean nowWorking = formed && !pendingBatches.isEmpty() && lastPauseReason == 0;
@@ -934,6 +940,71 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             working = nowWorking;
             syncBlockState();
         }
+    }
+
+    /**
+     * Charges the controller's internal AE energy buffer from the ME network (AE energy and
+     * optional Applied Flux FE storage), matching ECO's native workstation charging behavior
+     * while preserving a 10-tick idle reserve so the ME network never browns out.
+     */
+    private void chargePowerBuffer(IGrid grid) {
+        double requested = getAEMaxPower() - getAECurrentPower();
+        if (requested <= 0.01D) {
+            return;
+        }
+        double before = getAECurrentPower();
+        if (fePreferred) {
+            requested = chargeBufferFromFlux(grid, requested);
+            if (requested > 0.01D) {
+                chargeBufferFromGridAe(grid.getEnergyService(), requested);
+            }
+        } else {
+            requested = chargeBufferFromGridAe(grid.getEnergyService(), requested);
+            if (requested > 0.01D) {
+                chargeBufferFromFlux(grid, requested);
+            }
+        }
+        if (getAECurrentPower() > before + 0.01D) {
+            setChanged();
+        }
+    }
+
+    private double chargeBufferFromGridAe(IEnergyService energy, double requested) {
+        if (requested <= 0.01D) return 0.0D;
+        double idlePower = PowerMultiplier.CONFIG.multiply(energy.getIdlePowerUsage());
+        double reserve = Math.max(0.1D, idlePower * 10.0D);
+        double available = energy.extractAEPower(requested + reserve, Actionable.SIMULATE, PowerMultiplier.ONE);
+        double charge = Math.min(requested, available - reserve);
+        if (charge <= 0.01D) return requested;
+
+        double extracted = energy.extractAEPower(charge, Actionable.MODULATE, PowerMultiplier.ONE);
+        if (extracted <= 0.0D) return requested;
+
+        double remainder = injectAEPower(extracted, Actionable.MODULATE);
+        if (remainder > 0.0D) {
+            energy.injectPower(remainder, Actionable.MODULATE);
+        }
+        return Math.max(0.0D, requested - (extracted - remainder));
+    }
+
+    private double chargeBufferFromFlux(IGrid grid, double requestedAe) {
+        if (requestedAe <= 0.01D || !WorkstationFluxEnergy.available()) return requestedAe;
+        double fePerAe = PowerUnit.AE.convertTo(PowerUnit.FE, PowerMultiplier.CONFIG.multiply(1));
+        if (!Double.isFinite(fePerAe) || fePerAe <= 0.0D) fePerAe = 2.0D;
+        // Floor so extracted FE never exceeds our remaining internal AE capacity (no refund needed)
+        double wantedFeDouble = Math.floor(requestedAe * fePerAe);
+        long wantedFe = (!Double.isFinite(wantedFeDouble) || wantedFeDouble >= Long.MAX_VALUE)
+            ? Long.MAX_VALUE : (long) wantedFeDouble;
+        if (wantedFe <= 0L) return requestedAe;
+
+        MEStorage storage = grid.getStorageService().getInventory();
+        IActionSource source = IActionSource.ofMachine(this);
+        long extractedFe = WorkstationFluxEnergy.extract(storage, wantedFe, Actionable.MODULATE, source);
+        if (extractedFe <= 0L) return requestedAe;
+
+        double extractedAe = extractedFe / fePerAe;
+        double remainderAe = injectAEPower(extractedAe, Actionable.MODULATE);
+        return Math.max(0.0D, requestedAe - (extractedAe - remainderAe));
     }
 
     @Override

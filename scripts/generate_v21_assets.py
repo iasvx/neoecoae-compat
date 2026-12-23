@@ -9,13 +9,42 @@ GUI_DIR = ROOT / "gui"
 CTM_DIR.mkdir(parents=True, exist_ok=True)
 GUI_DIR.mkdir(parents=True, exist_ok=True)
 
+# ---------------------------------------------------------------------------
+# Authentic NeoECOAE Color Palette (sampled directly from neoecoae textures)
+# ---------------------------------------------------------------------------
+ECO_WHITE      = (242, 242, 242, 255)  # #F2F2F2 ceramic highlight rim
+ECO_CERAMIC_HI = (232, 232, 234, 255)  # #E8E8EA bright satin ceramic
+ECO_CERAMIC    = (222, 223, 227, 255)  # #DEDFE3 main ECO ceramic plate
+ECO_CERAMIC_SH = (213, 214, 220, 255)  # #D5D6DC subtle ceramic shade
+ECO_SILVER_HI  = (191, 193, 205, 255)  # #BFC1CD light aluminum
+ECO_SILVER     = (179, 182, 198, 255)  # #B3B6C6 recessed aluminum panel
+ECO_STEEL_MID  = (154, 159, 180, 255)  # #9A9FB4 cool steel-lavender trim
+ECO_STEEL_DARK = (135, 143, 165, 255)  # #878FA5 structural groove
+ECO_STEEL_DEEP = (120, 126, 151, 255)  # #787E97 deep bevel
+
+ECO_INDIGO_MID = (77, 77, 103, 255)    # #4D4D67 recessed tech panel highlight
+ECO_INDIGO     = (65, 63, 84, 255)     # #413F54 main recessed ECO tech bay
+ECO_INDIGO_DK  = (46, 45, 64, 255)     # #2E2D40 deep tech shadow
+ECO_NAVY_HI    = (38, 43, 84, 255)     # #262B54 ECO LCD glass light stripe
+ECO_NAVY       = (33, 32, 64, 255)     # #212040 ECO LCD glass dark stripe
+
+ECO_BLUE       = (51, 127, 240, 255)   # #337FF0 ECO normal / input blue
+ECO_CYAN       = (60, 171, 255, 255)   # #3CABFF ECO bright cyan
+ECO_CYAN_HI    = (140, 222, 255, 255)  # #8CDEFF ECO cyan highlight
+ECO_ORANGE     = (229, 138, 46, 255)   # #E58A2E ECO output amber
+ECO_ORANGE_HI  = (242, 186, 73, 255)   # #F2BA49 ECO output highlight
+
+ECO_L9_VIOLET  = (156, 94, 232, 255)   # #9C5EE8 ECO L9 core purple
+ECO_L9_PINK    = (216, 134, 255, 255)  # #D886FF ECO L9 core highlight
+ECO_L9_WHITE   = (245, 224, 255, 255)  # #F5E0FF ECO L9 peak glow
+
 
 def clamp(v):
     return max(0, min(255, int(v)))
 
 
-def shade(rgb, delta):
-    return (clamp(rgb[0] + delta), clamp(rgb[1] + delta), clamp(rgb[2] + delta), 255)
+def shade(rgba, delta):
+    return (clamp(rgba[0] + delta), clamp(rgba[1] + delta), clamp(rgba[2] + delta), 255)
 
 
 def blend(c1, c2, t):
@@ -28,7 +57,7 @@ def blend(c1, c2, t):
 
 
 # ---------------------------------------------------------------------------
-# COMPACT WORKSTATION (2x2x2): Aerospace Light Titanium + Emerald-Mint ECO Trim
+# COMPACT WORKSTATION (2x2x2): Authentic ECO Satin Ceramic-White Sister Unit
 # ---------------------------------------------------------------------------
 
 def make_compact_ctm_tile(mask: int) -> Image.Image:
@@ -37,101 +66,93 @@ def make_compact_ctm_tile(mask: int) -> Image.Image:
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    base = (176, 186, 202)
-    border = (96, 108, 128)
-    accent = (44, 224, 166)
-    accent_hi = (158, 255, 224)
-
-    img = Image.new("RGBA", (16, 16), (*base, 255))
+    img = Image.new("RGBA", (16, 16), ECO_CERAMIC)
     px = img.load()
 
-    # Machined brushed titanium plating with subtle horizontal panel lines
+    # Clean matte ECO ceramic plate with subtle aluminum panel texture (matching working_station/casing.png)
     for y in range(16):
         for x in range(16):
-            grain = ((x * 5 + y * 11) % 5) * 2 - 4
-            if y in (5, 10):
-                grain -= 8
-            elif y in (6, 11):
-                grain += 5
-            if x in (7, 8) and (up or down):
-                grain -= 5
-            if y in (7, 8) and (left or right):
-                grain -= 5
-            px[x, y] = shade(base, grain)
+            if (x == 0 and left) or (x == 15 and right) or (y == 0 and up) or (y == 15 and down):
+                px[x, y] = ECO_CERAMIC_SH
+            elif (x + y) % 7 == 0:
+                px[x, y] = ECO_CERAMIC_HI
+            elif (x * 3 + y * 5) % 11 == 0:
+                px[x, y] = ECO_CERAMIC_SH
+            else:
+                px[x, y] = ECO_CERAMIC
 
-    # Subtle internal seam channel between connected tiles
-    seam_dark = shade(base, -26)
-    seam_hi = shade(base, +16)
+    # Subtle internal ECO silver seam lines where tiles connect
     if up:
         for y in range(0, 6):
-            px[7, y] = seam_dark
-            px[8, y] = seam_hi
+            px[7, y] = ECO_SILVER
+            px[8, y] = ECO_CERAMIC_HI
     if down:
         for y in range(10, 16):
-            px[7, y] = seam_dark
-            px[8, y] = seam_hi
+            px[7, y] = ECO_SILVER
+            px[8, y] = ECO_CERAMIC_HI
     if left:
         for x in range(0, 6):
-            px[x, 7] = seam_dark
-            px[x, 8] = seam_hi
+            px[x, 7] = ECO_SILVER
+            px[x, 8] = ECO_CERAMIC_HI
     if right:
         for x in range(10, 16):
-            px[x, 7] = seam_dark
-            px[x, 8] = seam_hi
+            px[x, 7] = ECO_SILVER
+            px[x, 8] = ECO_CERAMIC_HI
 
-    dark_border = shade(border, -32)
-    light_bevel = shade(border, +26)
-    glow = (*accent, 255)
-
-    x0 = 0 if left else 2
-    x1 = 15 if right else 13
-    y0 = 0 if up else 2
-    y1 = 15 if down else 13
+    # Authentic ECO outer porcelain-white rim (px 0) + crisp steel-lavender recessed groove (px 1) + silver bevel (px 2)
+    x0 = 0 if left else 1
+    x1 = 15 if right else 14
+    y0 = 0 if up else 1
+    y1 = 15 if down else 14
 
     if not up:
         for x in range(16):
-            px[x, 0] = dark_border
-            px[x, 1] = light_bevel
+            px[x, 0] = ECO_WHITE
             if x0 <= x <= x1:
-                px[x, 2] = accent_hi if (x % 6 == 3) else glow
+                px[x, 1] = ECO_STEEL_DARK
+                px[x, 2] = ECO_SILVER if (2 <= x <= 13 or (left and x < 2) or (right and x > 13)) else ECO_STEEL_DARK
     if not down:
         for x in range(16):
-            px[x, 15] = dark_border
-            px[x, 14] = shade(border, -14)
+            px[x, 15] = ECO_CERAMIC_SH
             if x0 <= x <= x1:
-                px[x, 13] = accent_hi if (x % 6 == 3) else glow
+                px[x, 14] = ECO_STEEL_DEEP
+                px[x, 13] = ECO_SILVER if (2 <= x <= 13 or (left and x < 2) or (right and x > 13)) else ECO_STEEL_DEEP
     if not left:
         for y in range(16):
-            px[0, y] = dark_border
-            px[1, y] = light_bevel
+            px[0, y] = ECO_WHITE
             if y0 <= y <= y1:
-                px[2, y] = accent_hi if (y % 6 == 3) else glow
+                px[1, y] = ECO_STEEL_DARK
+                px[2, y] = ECO_SILVER if (2 <= y <= 13 or (up and y < 2) or (down and y > 13)) else ECO_STEEL_DARK
     if not right:
         for y in range(16):
-            px[15, y] = dark_border
-            px[14, y] = shade(border, -14)
+            px[15, y] = ECO_CERAMIC_SH
             if y0 <= y <= y1:
-                px[13, y] = accent_hi if (y % 6 == 3) else glow
+                px[14, y] = ECO_STEEL_DEEP
+                px[13, y] = ECO_SILVER if (2 <= y <= 13 or (up and y < 2) or (down and y > 13)) else ECO_STEEL_DEEP
 
-    # Outer 90-degree corners: reinforced dark steel corner clamp + bright emerald node
-    for cond, cx, cy, nx, ny in [
-        (not up and not left, 0, 0, 2, 2),
-        (not up and not right, 14, 0, 13, 2),
-        (not down and not left, 0, 14, 2, 13),
-        (not down and not right, 14, 14, 13, 13),
+    # Authentic ECO corner tabs (like working_station/casing.png soft silver corner blocks + crisp inner corner)
+    for cond, ox, oy in [
+        (not up and not left, 0, 0),
+        (not up and not right, 13, 0),
+        (not down and not left, 0, 13),
+        (not down and not right, 13, 13),
     ]:
         if cond:
-            px[cx, cy] = dark_border
-            px[cx + 1, cy] = shade(border, -8)
-            px[cx, cy + 1] = shade(border, -8)
-            px[cx + 1, cy + 1] = dark_border
-            px[nx, ny] = accent_hi
+            cx = 0 if ox == 0 else 15
+            cy = 0 if oy == 0 else 15
+            ix = 1 if ox == 0 else 14
+            iy = 1 if oy == 0 else 14
+            jx = 2 if ox == 0 else 13
+            jy = 2 if oy == 0 else 13
+            px[cx, cy] = ECO_SILVER
+            px[ix, cy] = ECO_WHITE
+            px[cx, iy] = ECO_WHITE
+            px[ix, iy] = ECO_INDIGO
+            px[jx, iy] = ECO_STEEL_DARK
+            px[ix, jy] = ECO_STEEL_DARK
+            px[jx, jy] = ECO_CYAN
 
-    # Inner 2x2 hub corners: when two perpendicular edges connect (like the 4 tiles of a 2x2 top/side face),
-    # draw a clean recessed dark-slate + emerald quadrant at the shared vertex so all 4 tiles form
-    # ONE symmetrical 6x6 central vent/power hub in the middle of every 2x2 face!
-    hub_frame = (56, 66, 84, 255)
-    hub_core = (28, 36, 48, 255)
+    # Centered ECO dark-indigo concentric hub where 4 blocks meet in the middle of any 2x2 face
     for cond, ox, oy in [
         (up and left, 0, 0),
         (up and right, 13, 0),
@@ -142,21 +163,21 @@ def make_compact_ctm_tile(mask: int) -> Image.Image:
             for dy in range(3):
                 for dx in range(3):
                     gx, gy = ox + dx, oy + dy
-                    # Distance from the shared vertex corner
                     vx = gx if ox == 0 else (15 - gx)
                     vy = gy if oy == 0 else (15 - gy)
                     if vx == 0 and vy == 0:
-                        px[gx, gy] = accent_hi
+                        px[gx, gy] = ECO_CYAN
                     elif vx <= 1 and vy <= 1:
-                        px[gx, gy] = glow if (vx + vy == 1) else hub_core
-                    elif vx + vy <= 3:
-                        px[gx, gy] = hub_frame
+                        px[gx, gy] = ECO_WHITE if (vx + vy == 1) else ECO_INDIGO
+                    elif vx <= 2 and vy <= 2:
+                        px[gx, gy] = ECO_INDIGO if (vx + vy <= 3) else ECO_STEEL_DARK
 
     return img
 
 
 # ---------------------------------------------------------------------------
-# MEGA WORKSTATION (5x3x3): Deep Obsidian Titanium + Gold Clasps + Violet/Cyan
+# MEGA WORKSTATION (5x3x3): Authentic ECO Ceramic-Silver + Dark Indigo Tech Chassis
+# Inspired directly by ECO controller_formed.png & L9 Black-Tungsten Multiblocks
 # ---------------------------------------------------------------------------
 
 def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
@@ -165,131 +186,125 @@ def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    base = (34, 38, 54)
-    plate_hi = (52, 58, 82)
-    plate_lo = (22, 25, 37)
-    rim_dark = (14, 16, 26, 255)
-    rim_metal = (86, 94, 126, 255)
-    rim_shadow = (44, 49, 70, 255)
-
-    violet = (166, 102, 255, 255)
-    violet_hi = (224, 192, 255, 255)
-    violet_dim = (92, 58, 152, 255)
-    gold = (232, 184, 74, 255)
-    gold_hi = (255, 238, 158, 255)
-    gold_sh = (146, 106, 36, 255)
-    cyan_dot = (88, 236, 255, 255)
-
-    img = Image.new("RGBA", (16, 16), (*base, 255))
+    img = Image.new("RGBA", (16, 16), ECO_SILVER_HI)
     px = img.load()
 
-    # Aerospace obsidian-titanium armored texture with precision recessed panel grooves
+    # Main ECO light-silver ceramic armor face with subtle recessed steel-silver plate
     for y in range(16):
         for x in range(16):
-            n = ((x * 7 + y * 13) % 5) - 2
-            c = shade(base, n * 2)
-            # Subtle chamfered internal armor sub-plate (4..11)
-            if (x in (4, 11) and 4 <= y <= 11) or (y in (4, 11) and 4 <= x <= 11):
-                c = (*plate_lo, 255)
-            elif (x == 5 and 5 <= y <= 10) or (y == 5 and 5 <= x <= 10):
-                c = (*plate_hi, 255)
-            px[x, y] = c
+            px[x, y] = ECO_CERAMIC if (3 <= x <= 12 and 3 <= y <= 12) else ECO_CERAMIC_SH
+            if (x == 4 and 4 <= y <= 11) or (y == 4 and 4 <= x <= 11):
+                px[x, y] = ECO_CERAMIC_HI
+            elif (x == 11 and 4 <= y <= 11) or (y == 11 and 4 <= x <= 11):
+                px[x, y] = ECO_SILVER
 
-    # Continuous quantum power conduits connecting adjacent Mega Casing blocks
-    conduit_bg = (20, 22, 34, 255)
+    # Recessed ECO Dark Indigo tech channel connecting adjacent blocks (just like controller_formed.png!)
     if up:
         for y in range(0, 7):
-            px[6, y] = conduit_bg
-            px[9, y] = conduit_bg
-            px[7, y] = violet_dim if y % 2 == 0 else (72, 46, 122, 255)
-            px[8, y] = violet_dim if y % 2 == 1 else (72, 46, 122, 255)
+            px[6, y] = ECO_STEEL_DARK
+            px[9, y] = ECO_STEEL_DARK
+            px[7, y] = ECO_INDIGO
+            px[8, y] = ECO_INDIGO_MID if y % 2 == 0 else ECO_INDIGO
     if down:
         for y in range(9, 16):
-            px[6, y] = conduit_bg
-            px[9, y] = conduit_bg
-            px[7, y] = violet_dim if y % 2 == 0 else (72, 46, 122, 255)
-            px[8, y] = violet_dim if y % 2 == 1 else (72, 46, 122, 255)
+            px[6, y] = ECO_STEEL_DARK
+            px[9, y] = ECO_STEEL_DARK
+            px[7, y] = ECO_INDIGO
+            px[8, y] = ECO_INDIGO_MID if y % 2 == 0 else ECO_INDIGO
     if left:
         for x in range(0, 7):
-            px[x, 6] = conduit_bg
-            px[x, 9] = conduit_bg
-            px[x, 7] = violet_dim if x % 2 == 0 else (72, 46, 122, 255)
-            px[x, 8] = violet_dim if x % 2 == 1 else (72, 46, 122, 255)
+            px[x, 6] = ECO_STEEL_DARK
+            px[x, 9] = ECO_STEEL_DARK
+            px[x, 7] = ECO_INDIGO
+            px[x, 8] = ECO_INDIGO_MID if x % 2 == 0 else ECO_INDIGO
     if right:
         for x in range(9, 16):
-            px[x, 6] = conduit_bg
-            px[x, 9] = conduit_bg
-            px[x, 7] = violet_dim if x % 2 == 0 else (72, 46, 122, 255)
-            px[x, 8] = violet_dim if x % 2 == 1 else (72, 46, 122, 255)
+            px[x, 6] = ECO_STEEL_DARK
+            px[x, 9] = ECO_STEEL_DARK
+            px[x, 7] = ECO_INDIGO
+            px[x, 8] = ECO_INDIGO_MID if x % 2 == 0 else ECO_INDIGO
 
-    # Subtle center junction emblem on interior tiles
-    if up or down or left or right:
-        px[7, 7] = (62, 68, 96, 255)
-        px[8, 7] = (54, 60, 86, 255)
-        px[7, 8] = (54, 60, 86, 255)
-        px[8, 8] = (46, 52, 76, 255)
+    # Central ECO interlocking white-on-indigo square junction when 2+ edges connect
+    if (up or down) and (left or right):
+        for dy in range(6, 10):
+            for dx in range(6, 10):
+                px[dx, dy] = ECO_INDIGO
+        px[7, 7] = ECO_SILVER_HI
+        px[8, 7] = ECO_SILVER
+        px[7, 8] = ECO_SILVER
+        px[8, 8] = ECO_STEEL_MID
 
+    # Outer ECO architectural frame:
+    # px 0: Crisp ECO ceramic-white outer edge
+    # px 1: Cool steel bevel (#878FA5)
+    # px 2-3: Signature ECO dark-indigo recessed tech band (#413F54) with white interlocking chain-link ticks!
     x0 = 0 if left else 2
     x1 = 15 if right else 13
     y0 = 0 if up else 2
     y1 = 15 if down else 13
 
-    # Outer armored trim + luminous quantum violet energy rail with bright nodes
     if not up:
         for x in range(16):
-            px[x, 0] = rim_dark
-            px[x, 1] = rim_metal
+            px[x, 0] = ECO_WHITE
+            px[x, 1] = ECO_STEEL_DARK
             if x0 <= x <= x1:
-                px[x, 2] = violet_hi if (x in (7, 8)) else violet
-                px[x, 3] = (24, 24, 38, 255)
+                px[x, 2] = ECO_CERAMIC_HI if (x % 4 in (1, 2)) else ECO_INDIGO
+                px[x, 3] = ECO_INDIGO_MID if (x % 4 == 0) else ECO_INDIGO
+                px[x, 4] = ECO_STEEL_MID
     if not down:
         for x in range(16):
-            px[x, 15] = rim_dark
-            px[x, 14] = rim_shadow
+            px[x, 15] = ECO_SILVER
+            px[x, 14] = ECO_STEEL_DEEP
             if x0 <= x <= x1:
-                px[x, 13] = violet_hi if (x in (7, 8)) else violet
-                px[x, 12] = (24, 24, 38, 255)
+                px[x, 13] = ECO_CERAMIC_HI if (x % 4 in (1, 2)) else ECO_INDIGO
+                px[x, 12] = ECO_INDIGO_MID if (x % 4 == 0) else ECO_INDIGO
+                px[x, 11] = ECO_STEEL_MID
     if not left:
         for y in range(16):
-            px[0, y] = rim_dark
-            px[1, y] = rim_metal
+            px[0, y] = ECO_WHITE
+            px[1, y] = ECO_STEEL_DARK
             if y0 <= y <= y1:
-                px[2, y] = violet_hi if (y in (7, 8)) else violet
-                px[3, y] = (24, 24, 38, 255)
+                px[2, y] = ECO_CERAMIC_HI if (y % 4 in (1, 2)) else ECO_INDIGO
+                px[3, y] = ECO_INDIGO_MID if (y % 4 == 0) else ECO_INDIGO
+                px[4, y] = ECO_STEEL_MID
     if not right:
         for y in range(16):
-            px[15, y] = rim_dark
-            px[14, y] = rim_shadow
+            px[15, y] = ECO_SILVER
+            px[14, y] = ECO_STEEL_DEEP
             if y0 <= y <= y1:
-                px[13, y] = violet_hi if (y in (7, 8)) else violet
-                px[12, y] = (24, 24, 38, 255)
+                px[13, y] = ECO_CERAMIC_HI if (y % 4 in (1, 2)) else ECO_INDIGO
+                px[12, y] = ECO_INDIGO_MID if (y % 4 == 0) else ECO_INDIGO
+                px[11, y] = ECO_STEEL_MID
 
-    # Signature Quantum-Gold armor corner clasps + cryo-cyan stud at every outer 90-deg corner!
+    # Signature ECO 45-degree chamfered corner anchor with subtle L9 Violet + ECO Cyan status jewel
     for cond, ox, oy in [
         (not up and not left, 0, 0),
-        (not up and not right, 13, 0),
-        (not down and not left, 0, 13),
-        (not down and not right, 13, 13),
+        (not up and not right, 12, 0),
+        (not down and not left, 0, 12),
+        (not down and not right, 12, 12),
     ]:
         if cond:
-            # 3x3 corner bracket
-            for dy in range(3):
-                for dx in range(3):
+            for dy in range(4):
+                for dx in range(4):
                     gx, gy = ox + dx, oy + dy
                     vx = gx if ox == 0 else (15 - gx)
                     vy = gy if oy == 0 else (15 - gy)
                     if vx == 0 and vy == 0:
-                        px[gx, gy] = rim_dark
+                        px[gx, gy] = ECO_STEEL_MID
                     elif (vx == 0 and vy <= 2) or (vy == 0 and vx <= 2):
-                        px[gx, gy] = gold_sh
+                        px[gx, gy] = ECO_WHITE
                     elif vx == 1 and vy == 1:
-                        px[gx, gy] = gold_hi
-                    elif (vx == 1 and vy == 2) or (vy == 1 and vx == 2):
-                        px[gx, gy] = gold
+                        px[gx, gy] = ECO_INDIGO_DK
+                    elif (vx == 1 and vy <= 2) or (vy == 1 and vx <= 2):
+                        px[gx, gy] = ECO_STEEL_DARK
                     elif vx == 2 and vy == 2:
-                        px[gx, gy] = cyan_dot
+                        px[gx, gy] = ECO_L9_PINK
+                    elif (vx == 2 and vy == 3) or (vy == 2 and vx == 3):
+                        px[gx, gy] = ECO_INDIGO
+                    elif vx == 3 and vy == 3:
+                        px[gx, gy] = ECO_CYAN
 
-    # Clean inner corner pixels when two adjacent edges connect
+    # Clean connected inner corners
     for cond, cx, cy in [
         (up and left, 0, 0),
         (up and right, 15, 0),
@@ -297,94 +312,94 @@ def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
         (down and right, 15, 15),
     ]:
         if cond:
-            px[cx, cy] = (28, 32, 46, 255)
+            px[cx, cy] = ECO_CERAMIC_SH
 
     return img
 
 
 def make_mega_core_ctm_tile(mask: int) -> Image.Image:
     """
-    Superconducting Matrix Core 16-state CTM:
-    Forms a continuous radiant cyan-plasma chamber across the 3-wide front core strip
-    directly beneath the elevated Mega Controller, plus side vents and top spine!
+    Superconducting Matrix Core 16-state CTM inspired directly by ECO's L9 Parallel Core
+    (crafting/core/parallel_core_north_formed.png + parallel_core_light_c_on.png)!
+    Deep dark-indigo housing framed in ECO silver-steel, containing ECO's signature
+    interlocking cross/ring lattice glowing in L9 Violet-Lavender & Superconducting Cyan!
     """
     up = bool(mask & 1)
     right = bool(mask & 2)
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    deep = (12, 24, 46)
-    mid_cyan = (28, 168, 248)
-    bright_cyan = (128, 242, 255)
-    white_core = (232, 253, 255)
-    rim_dark = (14, 18, 30, 255)
-    rim_steel = (64, 78, 114, 255)
-    gold = (232, 184, 74, 255)
-    gold_hi = (255, 236, 156, 255)
-
-    img = Image.new("RGBA", (16, 16), (*deep, 255))
+    img = Image.new("RGBA", (16, 16), ECO_NAVY)
     px = img.load()
 
-    # Radial/banded superconducting plasma glow inside containment glass
+    # Diagonal ECO indigo-navy glass backing
     for y in range(16):
         for x in range(16):
-            dy = abs(y - 7.5)
-            dx = abs(x - 7.5)
-            # Horizontal plasma beam when connected left/right (3-wide front & top core chamber!)
-            if left or right:
-                t = max(0.0, 1.0 - dy / 5.2)
-                ripple = 0.08 * math.sin((x + y) * 0.9)
-                t = max(0.0, min(1.0, t + ripple))
-            else:
-                dist = math.hypot(dx, dy)
-                t = max(0.0, 1.0 - dist / 6.2)
+            stripe = ((x + y) // 2) % 2
+            px[x, y] = ECO_NAVY_HI if stripe == 0 else ECO_NAVY
 
-            if t > 0.82:
-                c = blend(bright_cyan, white_core, (t - 0.82) / 0.18)
-            elif t > 0.42:
-                c = blend(mid_cyan, bright_cyan, (t - 0.42) / 0.40)
-            else:
-                c = blend(deep, mid_cyan, t / 0.42)
-            px[x, y] = c
+    # Horizontal / vertical superconducting flux busbars linking adjacent core blocks
+    if left or right:
+        x_start = 0 if left else 3
+        x_end = 15 if right else 12
+        for x in range(x_start, x_end + 1):
+            px[x, 6] = ECO_INDIGO_MID
+            px[x, 9] = ECO_INDIGO_MID
+            px[x, 7] = ECO_BLUE
+            px[x, 8] = ECO_CYAN
 
-    # Vertical superconducting coils / ribs (recessed dark magnetic containment bars)
-    for x in (3, 12):
-        if not (x == 3 and left) and not (x == 12 and right):
-            for y in range(2, 14):
-                px[x, y] = (24, 34, 58, 255)
-    # Subtle glass specular lines
-    for x in range(2, 14):
-        if not left and x < 3:
-            continue
-        if not right and x > 12:
-            continue
-        if x % 4 == 0:
-            px[x, 4] = blend(px[x, 4], white_core, 0.35)
-            px[x, 11] = blend(px[x, 11], deep, 0.35)
+    if up or down:
+        y_start = 0 if up else 3
+        y_end = 15 if down else 12
+        for y in range(y_start, y_end + 1):
+            px[6, y] = ECO_INDIGO_MID
+            px[9, y] = ECO_INDIGO_MID
+            px[7, y] = ECO_BLUE
+            px[8, y] = ECO_CYAN
 
-    # Outer containment frame with gold magnetic clamps
+    # Authentic ECO interlocking cross / ring parallel-core emblem right in the center (4..11)
+    # Outer white-lavender geometric cross outline + luminous L9 violet-pink interlocking core
+    d = ImageDraw.Draw(img)
+    # Recessed dark backing behind emblem
+    d.rectangle([5, 3, 10, 12], fill=ECO_INDIGO_DK)
+    d.rectangle([3, 5, 12, 10], fill=ECO_INDIGO_DK)
+    # Interlocking vertical & horizontal luminous L9 rings (straight from parallel_core_light_c_on.png!)
+    d.rectangle([6, 4, 9, 11], outline=ECO_L9_VIOLET)
+    d.rectangle([4, 6, 11, 9], outline=ECO_L9_PINK)
+    # Over-under weave highlights at intersection points
+    px[6, 6] = ECO_L9_WHITE
+    px[9, 9] = ECO_L9_WHITE
+    px[9, 6] = ECO_CYAN_HI
+    px[6, 9] = ECO_CYAN_HI
+    # Bright cyan-white superconducting center heart
+    px[7, 7] = ECO_CYAN_HI
+    px[8, 7] = ECO_L9_WHITE
+    px[7, 8] = ECO_L9_WHITE
+    px[8, 8] = ECO_CYAN_HI
+
+    # Clean ECO ceramic-steel containment frame on non-connected edges
     if not up:
         for x in range(16):
-            px[x, 0] = rim_dark
-            px[x, 1] = gold if (x in (5, 6, 9, 10)) else rim_steel
-            px[x, 2] = (20, 32, 56, 255)
+            px[x, 0] = ECO_STEEL_DARK
+            px[x, 1] = ECO_SILVER_HI if (3 <= x <= 12) else ECO_INDIGO
+            px[x, 2] = ECO_INDIGO
     if not down:
         for x in range(16):
-            px[x, 15] = rim_dark
-            px[x, 14] = gold if (x in (5, 6, 9, 10)) else (44, 54, 82, 255)
-            px[x, 13] = (20, 32, 56, 255)
+            px[x, 15] = ECO_STEEL_DEEP
+            px[x, 14] = ECO_SILVER if (3 <= x <= 12) else ECO_INDIGO
+            px[x, 13] = ECO_INDIGO
     if not left:
         for y in range(16):
-            px[0, y] = rim_dark
-            px[1, y] = gold if (y in (5, 6, 9, 10)) else rim_steel
-            px[2, y] = (20, 32, 56, 255)
+            px[0, y] = ECO_STEEL_DARK
+            px[1, y] = ECO_SILVER_HI if (3 <= y <= 12) else ECO_INDIGO
+            px[2, y] = ECO_INDIGO
     if not right:
         for y in range(16):
-            px[15, y] = rim_dark
-            px[14, y] = gold if (y in (5, 6, 9, 10)) else (44, 54, 82, 255)
-            px[13, y] = (20, 32, 56, 255)
+            px[15, y] = ECO_STEEL_DEEP
+            px[14, y] = ECO_SILVER if (3 <= y <= 12) else ECO_INDIGO
+            px[13, y] = ECO_INDIGO
 
-    # Gold corner clamps on outer core corners
+    # Crisp white corner brackets on outer core corners
     for cond, cx, cy in [
         (not up and not left, 1, 1),
         (not up and not right, 14, 1),
@@ -392,168 +407,165 @@ def make_mega_core_ctm_tile(mask: int) -> Image.Image:
         (not down and not right, 14, 14),
     ]:
         if cond:
-            px[cx, cy] = gold_hi
+            px[cx, cy] = ECO_WHITE
 
     return img
 
 
 # ---------------------------------------------------------------------------
-# FUNCTIONAL OVERLAYS (Cutout 16x16, keeping CTM borders 0..2 / 13..15 intact)
+# FUNCTIONAL OVERLAYS (Authentic ECO Screens, Pattern Buses & 4-Arrow Hatches)
 # ---------------------------------------------------------------------------
 
+def draw_eco_diagonal_screen(img: Image.Image, x0, y0, x1, y1):
+    px = img.load()
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            px[x, y] = ECO_NAVY_HI if ((x + y) // 2) % 2 == 0 else ECO_NAVY
+
+
 def make_functional_overlays():
-    # 1. Compact Controller Screen (idle & working)
+    # 1. Compact Controller Screen (authentic ECO diagonal indigo LCD + cyan readout)
     for working in (False, True):
         img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.rectangle([3, 3, 12, 12], fill=(42, 50, 66, 255))
-        d.rectangle([4, 4, 11, 11], fill=(16, 22, 34, 255))
-        # Crisp metallic inner bezel highlight
-        d.line([(3, 3), (12, 3)], fill=(122, 136, 158, 255))
-        d.line([(3, 3), (3, 12)], fill=(122, 136, 158, 255))
-        accent = (68, 255, 186, 255) if working else (44, 188, 144, 255)
-        bar2 = (112, 232, 255, 255) if working else (68, 132, 162, 255)
-        d.rectangle([5, 5, 10, 6], fill=accent)
-        d.rectangle([5, 8, 8, 9], fill=bar2)
-        d.point((10, 8), fill=(255, 214, 84, 255) if working else (92, 106, 124, 255))
-        d.point((10, 9), fill=(88, 255, 180, 255) if working else (62, 74, 92, 255))
-        d.rectangle([5, 10, 10, 10], fill=(34, 78, 92, 255))
+        d.rectangle([3, 3, 12, 12], fill=ECO_STEEL_DARK)
+        d.line([(3, 3), (12, 3)], fill=ECO_WHITE)
+        d.line([(3, 3), (3, 12)], fill=ECO_WHITE)
+        d.rectangle([4, 4, 11, 11], fill=ECO_INDIGO)
+        draw_eco_diagonal_screen(img, 4, 4, 11, 11)
+        # ECO-style telemetry bars
+        bar_main = ECO_CYAN_HI if working else ECO_BLUE
+        bar_sub  = ECO_CYAN if working else ECO_INDIGO_MID
+        d.rectangle([5, 5, 10, 6], fill=bar_main)
+        d.rectangle([5, 8, 8, 9], fill=bar_sub)
+        d.point((10, 8), fill=ECO_WHITE if working else ECO_STEEL_MID)
+        d.point((10, 9), fill=ECO_CYAN_HI if working else ECO_INDIGO_MID)
+        d.line([(5, 10), (10, 10)], fill=ECO_BLUE if working else ECO_INDIGO_MID)
         name = "overlay_compact_controller_working.png" if working else "overlay_compact_controller_idle.png"
         img.save(CTM_DIR / name)
 
-    # 2. Compact Companion Front Overlays (left half of 2x2 front face -> balances Controller & Bus!)
-    # Upper-left beside Controller: sleek intake cooling louver + matching emerald telemetry strip
+    # 2. Compact Companion Front Overlays (left half of 2x2 front -> authentic ECO circuit column from controller_formed.png!)
+    # Upper-left beside Controller: vertical ECO white-on-indigo interlocking circuit rail + right horizontal link
     cu = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     d = ImageDraw.Draw(cu)
-    d.rectangle([3, 3, 12, 12], fill=(48, 56, 72, 255))
-    d.line([(3, 3), (12, 3)], fill=(122, 136, 158, 255))
-    d.line([(3, 3), (3, 12)], fill=(122, 136, 158, 255))
-    d.rectangle([4, 4, 11, 11], fill=(22, 28, 40, 255))
-    # Horizontal radiator slats + right-aligned emerald link bar pointing into Controller
-    for ly in (5, 7, 9):
-        d.line([(5, ly), (10, ly)], fill=(64, 78, 98, 255))
-    d.line([(11, 5), (11, 6)], fill=(48, 224, 168, 255))
-    d.line([(5, 11), (10, 11)], fill=(44, 166, 136, 255))
+    d.rectangle([3, 3, 12, 12], fill=ECO_STEEL_DARK)
+    d.line([(3, 3), (12, 3)], fill=ECO_WHITE)
+    d.line([(3, 3), (3, 12)], fill=ECO_WHITE)
+    d.rectangle([4, 4, 11, 11], fill=ECO_INDIGO)
+    # White geometric ECO chain-link traces (matching controller_formed.png left/right pillars!)
+    d.rectangle([5, 5, 10, 7], outline=ECO_CERAMIC_HI)
+    d.rectangle([5, 9, 10, 10], fill=ECO_INDIGO_MID)
+    d.line([(6, 6), (9, 6)], fill=ECO_CYAN)
+    d.line([(6, 9), (9, 9)], fill=ECO_WHITE)
     cu.save(CTM_DIR / "overlay_compact_front_upper.png")
 
-    # Lower-left beside Pattern Bus: recessed power-bus conduit bay + emerald/cyan indicator cells
+    # Lower-left beside Pattern Bus: ECO recessed dark-indigo bus duct + 2 square link sockets
     cl = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     d = ImageDraw.Draw(cl)
-    d.rectangle([3, 3, 12, 12], fill=(48, 56, 72, 255))
-    d.line([(3, 3), (12, 3)], fill=(122, 136, 158, 255))
-    d.line([(3, 3), (3, 12)], fill=(122, 136, 158, 255))
-    d.rectangle([4, 4, 11, 11], fill=(26, 32, 46, 255))
-    d.rectangle([5, 5, 10, 7], fill=(42, 54, 74, 255))
-    d.rectangle([6, 6, 9, 6], fill=(56, 214, 168, 255))
-    d.rectangle([5, 9, 10, 10], fill=(42, 54, 74, 255))
-    d.line([(6, 9), (9, 9)], fill=(96, 206, 248, 255))
+    d.rectangle([3, 3, 12, 12], fill=ECO_STEEL_DARK)
+    d.line([(3, 3), (12, 3)], fill=ECO_WHITE)
+    d.line([(3, 3), (3, 12)], fill=ECO_WHITE)
+    d.rectangle([4, 4, 11, 11], fill=ECO_INDIGO)
+    d.rectangle([5, 5, 7, 7], outline=ECO_CERAMIC_HI)
+    d.rectangle([8, 8, 10, 10], outline=ECO_CERAMIC_HI)
+    d.point((6, 6), fill=ECO_BLUE)
+    d.point((9, 9), fill=ECO_CYAN)
+    d.point((9, 6), fill=ECO_STEEL_MID)
+    d.point((6, 9), fill=ECO_STEEL_MID)
     cl.save(CTM_DIR / "overlay_compact_front_lower.png")
 
-    # 3. Mega Controller Crown Command Console (idle & working) — sits at top-front-center (1, 2, 0)!
+    # 3. Mega Controller Crown Command Screen (authentic ECO indigo diagonal LCD + cyan/L9 telemetry!)
     for working in (False, True):
         img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        # Heavy beveled titanium & gold-bracketed command visor
-        d.rectangle([3, 3, 12, 12], fill=(26, 30, 44, 255))
-        d.rectangle([4, 4, 11, 11], fill=(12, 14, 24, 255))
-        # Gold corner visor brackets
-        gold = (238, 192, 82, 255)
-        for gx, gy in [(3, 3), (12, 3), (3, 12), (12, 12)]:
-            d.point((gx, gy), fill=gold)
-        # Dual vertical telemetry bars on left/right inside visor
-        bar_col = (182, 114, 255, 255) if working else (112, 72, 172, 255)
-        d.line([(4, 5), (4, 10)], fill=bar_col)
-        d.line([(11, 5), (11, 10)], fill=bar_col)
-        # Center quantum diamond core display
-        outer_glow = (66, 224, 255, 255) if working else (46, 138, 192, 255)
-        inner_glow = (238, 252, 255, 255) if working else (152, 218, 248, 255)
-        d.rectangle([6, 5, 9, 10], fill=outer_glow)
-        d.rectangle([5, 6, 10, 9], fill=outer_glow)
-        d.rectangle([7, 6, 8, 9], fill=inner_glow)
-        d.rectangle([6, 7, 9, 8], fill=inner_glow)
+        # Clean ceramic-white & steel bezel
+        d.rectangle([3, 3, 12, 12], fill=ECO_STEEL_DARK)
+        d.line([(3, 3), (12, 3)], fill=ECO_WHITE)
+        d.line([(3, 3), (3, 12)], fill=ECO_WHITE)
+        draw_eco_diagonal_screen(img, 4, 4, 11, 11)
+        # Corner white pixel tabs (classic ECO screen corners)
+        for gx, gy in [(4, 4), (11, 4), (4, 11), (11, 11)]:
+            d.point((gx, gy), fill=ECO_SILVER)
+        # Center ECO-style interlocking diamond/square waveform
+        c_outer = ECO_L9_PINK if working else ECO_L9_VIOLET
+        c_inner = ECO_CYAN_HI if working else ECO_BLUE
+        d.rectangle([5, 5, 10, 10], outline=c_outer)
+        d.rectangle([6, 6, 9, 9], fill=c_inner)
+        d.rectangle([7, 7, 8, 8], fill=ECO_WHITE if working else ECO_CYAN)
         if working:
-            # Bright crown status LEDs
-            d.point((6, 4), fill=(96, 255, 190, 255))
-            d.point((9, 4), fill=(255, 224, 96, 255))
-        else:
-            d.point((6, 4), fill=(68, 94, 126, 255))
-            d.point((9, 4), fill=(68, 94, 126, 255))
+            d.line([(5, 4), (10, 4)], fill=ECO_CYAN_HI)
+            d.line([(5, 11), (10, 11)], fill=ECO_L9_PINK)
         name = "overlay_mega_controller_working.png" if working else "overlay_mega_controller_idle.png"
         img.save(CTM_DIR / name)
 
-    # 4. Compact & Mega Pattern Bus Faceplates
-    # Compact Interface
-    ci = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ci)
-    d.rectangle([3, 3, 12, 12], fill=(54, 64, 82, 255))
-    d.line([(3, 3), (12, 3)], fill=(128, 142, 164, 255))
-    d.line([(3, 3), (3, 12)], fill=(128, 142, 164, 255))
-    d.rectangle([4, 4, 11, 11], fill=(22, 28, 40, 255))
-    for px_c, py_c in [(5, 5), (10, 5), (5, 10), (10, 10)]:
-        d.point((px_c, py_c), fill=(56, 232, 174, 255))
-    d.rectangle([6, 6, 9, 9], fill=(82, 212, 255, 255))
-    d.rectangle([7, 7, 8, 8], fill=(236, 250, 255, 255))
-    ci.save(CTM_DIR / "overlay_compact_interface.png")
+    # 4. Compact & Mega Pattern Bus Faceplates (authentic ECO pattern_bus_formed.png notched white microchip!)
+    for is_mega in (False, True):
+        img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rectangle([3, 3, 12, 12], fill=ECO_INDIGO)
+        d.line([(3, 3), (12, 3)], fill=ECO_STEEL_DARK)
+        d.line([(3, 3), (3, 12)], fill=ECO_STEEL_DARK)
+        # Protruding microchip pins (authentic ECO pattern_bus_formed silhouette!)
+        pin_col = ECO_CERAMIC_HI
+        for px_c, py_c in [(6, 4), (9, 4), (6, 11), (9, 11), (4, 6), (4, 9), (11, 6), (11, 9)]:
+            d.point((px_c, py_c), fill=pin_col)
+        # White square microchip body
+        d.rectangle([5, 5, 10, 10], fill=ECO_WHITE)
+        d.rectangle([6, 6, 9, 9], fill=ECO_INDIGO)
+        # Central square core (blue for Compact, L9 violet-cyan for Mega)
+        core_col = ECO_L9_PINK if is_mega else ECO_CYAN
+        d.rectangle([7, 7, 8, 8], fill=core_col)
+        if is_mega:
+            # Subtle vertical link pads so stacked twin Mega Pattern Buses visually connect!
+            d.line([(7, 3), (8, 3)], fill=ECO_CYAN)
+            d.line([(7, 12), (8, 12)], fill=ECO_CYAN)
+        name = "overlay_mega_interface.png" if is_mega else "overlay_compact_interface.png"
+        img.save(CTM_DIR / name)
 
-    # Mega Interface (designed to look awesome both single AND stacked 2-high!)
-    mi = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    d = ImageDraw.Draw(mi)
-    d.rectangle([3, 3, 12, 12], fill=(30, 34, 52, 255))
-    d.rectangle([4, 4, 11, 11], fill=(14, 16, 28, 255))
-    # Gold side connector pins
-    for gy in (4, 11):
-        d.point((3, gy), fill=(232, 184, 74, 255))
-        d.point((12, gy), fill=(232, 184, 74, 255))
-    # 2x2 AE2 Quantum Pattern Socket Grid
-    for sx, sy in [(5, 5), (9, 5), (5, 9), (9, 9)]:
-        d.rectangle([sx, sy, sx + 1, sy + 1], fill=(176, 112, 255, 255))
-    # Glowing cyan central ME bus core + vertical bus rails
-    d.line([(7, 4), (7, 11)], fill=(64, 198, 255, 255))
-    d.line([(8, 4), (8, 11)], fill=(64, 198, 255, 255))
-    d.rectangle([7, 7, 8, 8], fill=(238, 252, 255, 255))
-    mi.save(CTM_DIR / "overlay_mega_interface.png")
-
-    # 5. Input Hatch (Cyan Coolant Intake) & Output Hatch (Amber Exhaust)
+    # 5. Authentic ECO Input Hatch (4-way Blue Chevrons) & Output Hatch (4-way Orange Chevrons)
+    # Directly modeled on neoecoae/textures/block/working_station/input_hatch.png & output_hatch.png!
     for is_input in (True, False):
         img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.rectangle([3, 3, 12, 12], fill=(42, 50, 68, 255))
-        d.line([(3, 3), (12, 3)], fill=(104, 116, 142, 255))
-        d.line([(3, 3), (3, 12)], fill=(104, 116, 142, 255))
-        d.rectangle([4, 4, 11, 11], fill=(16, 22, 34, 255))
-        ring = (48, 188, 255, 255) if is_input else (255, 148, 46, 255)
-        core = (176, 238, 255, 255) if is_input else (255, 224, 152, 255)
-        d.rectangle([5, 5, 10, 10], outline=ring)
-        d.rectangle([6, 6, 9, 9], fill=ring)
-        d.rectangle([7, 7, 8, 8], fill=core)
-        # Flow direction marker
-        if is_input:
-            d.line([(7, 4), (8, 4)], fill=core)
-        else:
-            d.line([(7, 11), (8, 11)], fill=core)
+        c_main = ECO_BLUE if is_input else ECO_ORANGE
+        c_hi   = ECO_CYAN if is_input else ECO_ORANGE_HI
+        # Recessed ECO steel port frame (3..12)
+        d.rectangle([4, 4, 11, 11], fill=ECO_STEEL_DARK)
+        d.rectangle([5, 5, 10, 10], fill=ECO_CERAMIC_SH)
+        d.rectangle([6, 6, 9, 9], fill=ECO_SILVER)
+        d.rectangle([7, 7, 8, 8], fill=ECO_INDIGO)
+        # Iconic ECO 4-way directional arrows around the center port!
+        # Top arrow
+        d.line([(6, 3), (9, 3)], fill=c_main)
+        d.line([(7, 4), (8, 4)], fill=c_hi)
+        # Bottom arrow
+        d.line([(6, 12), (9, 12)], fill=c_main)
+        d.line([(7, 11), (8, 11)], fill=c_hi)
+        # Left arrow
+        d.line([(3, 6), (3, 9)], fill=c_main)
+        d.line([(4, 7), (4, 8)], fill=c_hi)
+        # Right arrow
+        d.line([(12, 6), (12, 9)], fill=c_main)
+        d.line([(11, 7), (11, 8)], fill=c_hi)
         name = "overlay_input_hatch.png" if is_input else "overlay_output_hatch.png"
         img.save(CTM_DIR / name)
 
-    # 6. Smart Cooling Module Overlay (when embedded in Compact/Mega CTM hull)
+    # 6. Smart Cooling Module Overlay (authentic ECO cooling_controller dark navy screen + cryo readout)
     sc = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sc)
-    sd.rectangle([3, 3, 12, 12], fill=(34, 46, 68, 255))
-    sd.line([(3, 3), (12, 3)], fill=(96, 122, 158, 255))
-    sd.rectangle([4, 4, 11, 11], fill=(14, 24, 42, 255))
-    ice = (88, 232, 255, 255)
-    ice_hi = (224, 252, 255, 255)
-    sd.line([(7, 5), (7, 10)], fill=ice)
-    sd.line([(8, 5), (8, 10)], fill=ice)
-    sd.line([(5, 7), (10, 7)], fill=ice)
-    sd.line([(5, 8), (10, 8)], fill=ice)
-    for px_c, py_c in [(5, 5), (10, 5), (5, 10), (10, 10)]:
-        sd.point((px_c, py_c), fill=ice)
-    sd.rectangle([7, 7, 8, 8], fill=ice_hi)
+    sd.rectangle([3, 3, 12, 12], fill=ECO_INDIGO)
+    sd.rectangle([4, 4, 11, 11], fill=ECO_SILVER)
+    draw_eco_diagonal_screen(sc, 5, 5, 10, 10)
+    sd.line([(7, 6), (7, 9)], fill=ECO_CYAN)
+    sd.line([(8, 6), (8, 9)], fill=ECO_CYAN)
+    sd.line([(6, 7), (9, 7)], fill=ECO_CYAN)
+    sd.line([(6, 8), (9, 8)], fill=ECO_CYAN)
+    sd.rectangle([7, 7, 8, 8], fill=ECO_WHITE)
     sc.save(CTM_DIR / "overlay_smart_cooling.png")
 
 
 def generate_standalone_block_textures():
-    """Keep unformed / inventory block textures 100% consistent with the redesigned CTM & overlays."""
+    """Keep unformed / inventory block textures 100% consistent with the ECO-style CTM & overlays."""
     c_base = make_compact_ctm_tile(0)
     m_base = make_mega_casing_ctm_tile(0)
     m_core = make_mega_core_ctm_tile(0)
@@ -628,8 +640,8 @@ def generate_gui_atlas(filename: str, is_mega: bool):
     DARK_SCREEN = (34, 38, 52, 255)
     DARK_INNER_SH = (18, 20, 30, 255)
     PANEL_MID = (176, 178, 194, 255)
-    ACCENT = (166, 98, 255, 255) if is_mega else (46, 202, 146, 255)
-    ACCENT_DIM = (96, 62, 152, 255) if is_mega else (30, 126, 96, 255)
+    ACCENT = ECO_L9_VIOLET if is_mega else ECO_CYAN
+    ACCENT_DIM = (96, 62, 152, 255) if is_mega else (42, 96, 162, 255)
 
     draw_bevel_box(draw, 0, 0, W, H, fill=BODY, tl=HI, br=SH, outline=OUTLINE)
     draw.line([(2, 2), (W - 4, 2)], fill=(230, 231, 240, 255))
@@ -702,7 +714,6 @@ def generate_gui_atlas(filename: str, is_mega: bool):
 
 
 def generate_hatch_gui(filename: str, dual_right_slots: bool):
-    """176x168 ECO-style Fluid Hatch GUI (Input Hatch has 2 right slots; Output Hatch has 1 centered slot)."""
     W, H = 176, 168
     img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -720,21 +731,18 @@ def generate_hatch_gui(filename: str, dual_right_slots: bool):
     draw.line([(7, 19), (168, 19)], fill=SH)
     draw.line([(7, 20), (168, 20)], fill=HI)
 
-    # Left fluid tank frame
     draw_bevel_box(draw, 14, 25, 24, 52, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
     for ty in range(31, 74, 6):
         draw.line([(32, ty), (36, ty)], fill=(230, 232, 242, 255))
 
-    # Center control panel
     draw_bevel_box(draw, 44, 25, 94, 52, fill=PANEL_MID, tl=SH, br=HI)
 
-    # Right slot panel
     draw_bevel_box(draw, 144, 25, 24, 52, fill=PANEL_MID, tl=SH, br=HI)
     if dual_right_slots:
-        draw_ae_slot(draw, 147, 30)  # Upgrade card slot at (148, 31)
-        draw_ae_slot(draw, 147, 52)  # Marked coolant filter slot at (148, 53)
+        draw_ae_slot(draw, 147, 30)
+        draw_ae_slot(draw, 147, 52)
     else:
-        draw_ae_slot(draw, 147, 42)  # Centered single Void Card slot at (148, 43)
+        draw_ae_slot(draw, 147, 42)
 
     for row in range(3):
         for col in range(9):
@@ -751,4 +759,4 @@ if __name__ == "__main__":
     generate_gui_atlas("tiered_workstation_mega.png", is_mega=True)
     generate_hatch_gui("tiered_hatch_gui.png", dual_right_slots=True)
     generate_hatch_gui("tiered_output_hatch_gui.png", dual_right_slots=False)
-    print("Generated redesigned Compact & Mega CTM, overlays, standalone blocks, and Input/Output hatch GUIs!")
+    print("Generated authentic NeoECOAE-styled Compact & Mega textures!")

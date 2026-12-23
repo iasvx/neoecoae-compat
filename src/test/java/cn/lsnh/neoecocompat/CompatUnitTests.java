@@ -231,7 +231,39 @@ class CompatUnitTests {
         ));
 
         List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
-        assertEquals(8, groups.size(), "All 8 Mekanism test recipes should adapt cleanly");
+        // Combiner (mekanism:combining) and Precision Sawmill (mekanism:sawing) are disabled by default in CompatConfig
+        assertEquals(6, groups.size(), "6 enabled Mekanism test recipes should adapt (combining & sawing default off)");
+        assertNull(LargeWorkstationRecipes.getGroup(manager, regs, combineId), "Combiner should be disabled by default");
+        assertNull(LargeWorkstationRecipes.getGroup(manager, regs, sawId), "Sawmill should be disabled by default");
+
+        // Verify default CompatConfig flags: only combining, sawing, pigment_extracting, pigment_mixing, painting are false
+        assertTrue(CompatConfig.enderioIncludeAlloySmelting());
+        assertTrue(CompatConfig.enderioIncludeSmelting());
+        assertTrue(CompatConfig.mekanismIncludeCrushing());
+        assertTrue(CompatConfig.mekanismIncludeEnriching());
+        assertTrue(CompatConfig.mekanismIncludeSmelting());
+        assertFalse(CompatConfig.mekanismIncludeCombining());
+        assertFalse(CompatConfig.mekanismIncludeSawing());
+        assertTrue(CompatConfig.mekanismIncludeEvaporating());
+        assertTrue(CompatConfig.mekanismIncludeMetallurgicInfusing());
+        assertTrue(CompatConfig.mekanismIncludeCompressing());
+        assertTrue(CompatConfig.mekanismIncludePurifying());
+        assertTrue(CompatConfig.mekanismIncludeInjecting());
+        assertTrue(CompatConfig.mekanismIncludeNucleosynthesizing());
+        assertTrue(CompatConfig.mekanismIncludeReaction());
+        assertTrue(CompatConfig.mekanismIncludeOxidizing());
+        assertTrue(CompatConfig.mekanismIncludeChemicalConversion());
+        assertTrue(CompatConfig.mekanismIncludeCrystallizing());
+        assertTrue(CompatConfig.mekanismIncludeDissolution());
+        assertTrue(CompatConfig.mekanismIncludeWashing());
+        assertTrue(CompatConfig.mekanismIncludeChemicalInfusing());
+        assertTrue(CompatConfig.mekanismIncludeActivating());
+        assertTrue(CompatConfig.mekanismIncludeCentrifuging());
+        assertTrue(CompatConfig.mekanismIncludeSeparating());
+        assertTrue(CompatConfig.mekanismIncludeRotary());
+        assertFalse(CompatConfig.mekanismIncludePigmentExtracting());
+        assertFalse(CompatConfig.mekanismIncludePigmentMixing());
+        assertFalse(CompatConfig.mekanismIncludePainting());
 
         for (LargeWorkstationRecipeGroup group : groups) {
             assertTrue(group.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty(),
@@ -273,13 +305,13 @@ class CompatUnitTests {
         assertEquals(1, prc.extraInputs().size());
         assertEquals(1, prc.additionalOutputs().size());
 
-        // Verify pigment machines are excluded
+        // Verify all 25 Mekanism recipe types are registered on the Mekanism module (individually toggleable in config)
         var mekModule = ECOWorkstationModules.find(MekanismWorkstationCompat.MODULE_ID);
         assertNotNull(mekModule);
-        assertEquals(22, mekModule.sourceTypes().size());
-        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PAINTING));
-        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING));
-        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_MIXING));
+        assertEquals(25, mekModule.sourceTypes().size());
+        assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PAINTING));
+        assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING));
+        assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_MIXING));
 
         // Verify JEI chemical slot layout assignment
         assertTrue(MekanismJeiHelper.hasChemicalSlot(infuse));

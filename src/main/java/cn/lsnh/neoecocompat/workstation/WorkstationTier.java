@@ -17,7 +17,7 @@ public enum WorkstationTier {
         4,
         1,
         512_000,
-        0x36C98E
+        0x3CABFF
     ),
     MEGA(
         "mega",
@@ -32,7 +32,7 @@ public enum WorkstationTier {
         8,
         3,
         16_384_000,
-        0xA65CFF
+        0xC87EFF
     );
 
     public static final int PATTERN_COLUMNS = 9;
