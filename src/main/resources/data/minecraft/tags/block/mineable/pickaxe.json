@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "neoecoae_compat:compact_workstation_controller",
+    "neoecoae_compat:compact_workstation_casing",
+    "neoecoae_compat:compact_workstation_interface",
+    "neoecoae_compat:compact_workstation_input_hatch",
+    "neoecoae_compat:compact_workstation_output_hatch",
+    "neoecoae_compat:mega_workstation_controller",
+    "neoecoae_compat:mega_workstation_casing",
+    "neoecoae_compat:mega_workstation_core",
+    "neoecoae_compat:mega_workstation_interface",
+    "neoecoae_compat:mega_workstation_input_hatch",
+    "neoecoae_compat:mega_workstation_output_hatch"
+  ]
+}

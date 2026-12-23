@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "type": "neoecoae:workstation_palette",
+      "palettes": {
+        "neoecoae_compat:enderio": "neoecoae_compat:block/workstation/colormap/enderio",
+        "neoecoae_compat:mekanism": "neoecoae_compat:block/workstation/colormap/mekanism"
+      }
+    }
+  ]
+}

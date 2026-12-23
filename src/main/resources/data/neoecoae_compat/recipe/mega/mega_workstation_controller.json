@@ -1,0 +1,15 @@
+{
+  "type": "neoecoae:large_integrated_working_station",
+  "inputItems": [
+    { "item": "neoecoae:integrated_working_station", "count": 4 },
+    { "item": "neoecoae_compat:mega_workstation_core", "count": 4 },
+    { "item": "neoecoae:superconducting_processor", "count": 32 },
+    { "item": "neoecoae:black_tungsten_alloy_ingot", "count": 64 },
+    { "item": "neoecoae:energized_superconductive_ingot", "count": 64 },
+    { "item": "neoecoae:crystal_matrix", "count": 32 },
+    { "item": "ae2:singularity", "count": 32 }
+  ],
+  "inputFluid": { "fluid": "minecraft:lava", "amount": 16000 },
+  "itemOutput": { "id": "neoecoae_compat:mega_workstation_controller", "count": 1 },
+  "energy": 65536000
+}

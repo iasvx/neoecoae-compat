@@ -1,0 +1,13 @@
+{
+  "type": "neoecoae:large_integrated_working_station",
+  "inputItems": [
+    { "item": "neoecoae:large_integrated_working_station_interface", "count": 4 },
+    { "item": "neoecoae_compat:mega_workstation_casing", "count": 4 },
+    { "item": "neoecoae:superconducting_processor", "count": 16 },
+    { "item": "ae2:capacity_card", "count": 8 },
+    { "item": "ae2:singularity", "count": 8 }
+  ],
+  "inputFluid": { "fluid": "minecraft:lava", "amount": 8000 },
+  "itemOutput": { "id": "neoecoae_compat:mega_workstation_interface", "count": 1 },
+  "energy": 16384000
+}

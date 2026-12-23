@@ -1,0 +1,170 @@
+plugins {
+    id 'idea'
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.78'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth Maven"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "CurseForge Maven"
+                url = "https://cursemaven.com"
+            }
+        }
+        filter {
+            includeGroup "curse.maven"
+        }
+    }
+    maven {
+        name = "Jared's maven"
+        url = "https://maven.blamejared.com/"
+    }
+    maven {
+        name = "ModMaven"
+        url = "https://modmaven.dev"
+    }
+    maven {
+        name = "EnderIO Maven"
+        url = "https://maven.rover656.dev/releases"
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "firstdarkdev"
+                url = "https://maven.firstdarkdev.xyz/snapshots"
+            }
+        }
+        filter { includeGroup "com.lowdragmc.ldlib2" }
+    }
+}
+
+dependencies {
+    compileOnly("maven.modrinth:neoecoae:${neoecoae_modrinth_version}") { transitive = false }
+    compileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}") {
+        version { strictly(ae2_version) }
+    }
+    compileOnly("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:2.2.44:all") { transitive = false }
+    compileOnly("dev.vfyjxf:taffy:1.1.3")
+    compileOnly("org.appliedenergistics.yoga:yoga:1.0.0")
+
+    // Optional mod targets (compileOnly; runtime presence is guarded via ModList)
+    compileOnly("com.enderio:enderio:${enderio_version}") {
+        exclude group: "mezz.jei"
+        exclude group: "dev.emi"
+        exclude group: "net.neoforged"
+    }
+    compileOnly("mekanism:Mekanism:${mekanism_version}:api") { transitive = false }
+    compileOnly("curse.maven:applied-mekanistics-574300:${appmek_curse_file}") { transitive = false }
+    compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:19.70.0.467")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("net.neoforged:testframework:${neo_version}")
+    testImplementation("maven.modrinth:neoecoae:${neoecoae_modrinth_version}") { transitive = false }
+    testImplementation("org.appliedenergistics:appliedenergistics2:${ae2_version}") {
+        version { strictly(ae2_version) }
+    }
+    testRuntimeOnly("org.appliedenergistics:guideme:21.1.20")
+    testImplementation("com.lowdragmc.ldlib2:ldlib2-neoforge-${minecraft_version}:2.2.44:all") { transitive = false }
+    testImplementation("dev.vfyjxf:taffy:1.1.3")
+    testImplementation("org.appliedenergistics.yoga:yoga:1.0.0")
+    testImplementation("com.enderio:enderio:${enderio_version}") {
+        exclude group: "mezz.jei"
+        exclude group: "dev.emi"
+        exclude group: "net.neoforged"
+    }
+    testImplementation("mekanism:Mekanism:${mekanism_version}:api") { transitive = false }
+    testRuntimeOnly("curse.maven:mekanism-268560:7904058") { transitive = false }
+    testImplementation("curse.maven:applied-mekanistics-574300:${appmek_curse_file}") { transitive = false }
+    testImplementation("mezz.jei:jei-${minecraft_version}-neoforge-api:19.70.0.467")
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods."${mod_id}"
+    }
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+            neoecoae_version_range : neoecoae_version_range
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    maxHeapSize = "2G"
+}

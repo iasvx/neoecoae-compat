@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "neoecoae_compat:block/compact_workstation_interface" },
+    "facing=south": { "model": "neoecoae_compat:block/compact_workstation_interface", "y": 180 },
+    "facing=west":  { "model": "neoecoae_compat:block/compact_workstation_interface", "y": 270 },
+    "facing=east":  { "model": "neoecoae_compat:block/compact_workstation_interface", "y": 90 }
+  }
+}

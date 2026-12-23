@@ -1,0 +1,12 @@
+{
+  "type": "neoecoae:large_integrated_working_station",
+  "inputItems": [
+    { "item": "neoecoae:large_integrated_working_station_casing", "count": 4 },
+    { "item": "neoecoae:black_tungsten_alloy_ingot", "count": 16 },
+    { "item": "neoecoae:energized_superconductive_ingot", "count": 8 },
+    { "item": "neoecoae:crystal_matrix", "count": 2 }
+  ],
+  "inputFluid": { "fluid": "minecraft:lava", "amount": 2000 },
+  "itemOutput": { "id": "neoecoae_compat:mega_workstation_casing", "count": 4 },
+  "energy": 4096000
+}

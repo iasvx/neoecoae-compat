@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["ACA", "BWB", "APA"],
+  "key": {
+    "A": { "item": "neoecoae:aluminum_ingot" },
+    "B": { "item": "neoecoae_compat:compact_workstation_casing" },
+    "C": { "item": "ae2:calculation_processor" },
+    "P": { "item": "ae2:logic_processor" },
+    "W": { "item": "minecraft:crafting_table" }
+  },
+  "result": { "id": "neoecoae_compat:compact_workstation_controller", "count": 1 }
+}

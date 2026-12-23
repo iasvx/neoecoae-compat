@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "facing=north,working=false": { "model": "neoecoae_compat:block/mega_workstation_controller" },
+    "facing=south,working=false": { "model": "neoecoae_compat:block/mega_workstation_controller", "y": 180 },
+    "facing=west,working=false":  { "model": "neoecoae_compat:block/mega_workstation_controller", "y": 270 },
+    "facing=east,working=false":  { "model": "neoecoae_compat:block/mega_workstation_controller", "y": 90 },
+    "facing=north,working=true":  { "model": "neoecoae_compat:block/mega_workstation_controller_on" },
+    "facing=south,working=true":  { "model": "neoecoae_compat:block/mega_workstation_controller_on", "y": 180 },
+    "facing=west,working=true":   { "model": "neoecoae_compat:block/mega_workstation_controller_on", "y": 270 },
+    "facing=east,working=true":   { "model": "neoecoae_compat:block/mega_workstation_controller_on", "y": 90 }
+  }
+}

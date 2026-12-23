@@ -1,0 +1,718 @@
+package cn.lsnh.neoecocompat.workstation;
+
+import cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationOverclock;
+import cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationThermal;
+import cn.dancingsnow.neoecoae.config.NEClientConfig;
+import cn.dancingsnow.neoecoae.grid.crafting.display.format.DisplayNumbers;
+import cn.dancingsnow.neoecoae.gui.common.ECOModularUI;
+import cn.dancingsnow.neoecoae.gui.common.HostSideButtonBar;
+import cn.dancingsnow.neoecoae.gui.crafting.CraftingListCard;
+import cn.dancingsnow.neoecoae.gui.crafting.CraftingTooltipCard;
+import cn.dancingsnow.neoecoae.gui.theme.AETextures;
+import cn.dancingsnow.neoecoae.gui.theme.ECOIcon;
+import cn.dancingsnow.neoecoae.gui.workstation.WorkstationTextures;
+import cn.lsnh.neoecocompat.NeoEcoCompat;
+import com.lowdragmc.lowdraglib2.gui.slot.ItemHandlerSlot;
+import com.lowdragmc.lowdraglib2.gui.sync.bindings.impl.DataBindingBuilder;
+import com.lowdragmc.lowdraglib2.gui.sync.rpc.RPCEmitter;
+import com.lowdragmc.lowdraglib2.gui.sync.rpc.RPCEventBuilder;
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.FillDirection;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.BindableValue;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.FluidSlot;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemSlot;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
+import com.lowdragmc.lowdraglib2.gui.ui.event.HoverTooltips;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import dev.vfyjxf.taffy.style.TaffyPosition;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Polished ECO/AE2-style ModularUI for Compact (1 card slot) & Mega (6 card slots)
+ * Integrated Working Station controllers.
+ * Features ECO Parallelism Occupancy Bar, bottom-right 3-row scrollable Task Queue,
+ * HostSideButtonBar controls, live thermometer, twin fluid gauges, and PCB module rack.
+ */
+public final class TieredWorkstationUI {
+    private static final int WIDTH = 248;
+    private static final int HEIGHT = 214;
+    private static final int QUEUE_ROWS = 3;
+
+    private static final ResourceLocation ATLAS_COMPACT =
+        NeoEcoCompat.id("textures/gui/tiered_workstation_compact.png");
+    private static final ResourceLocation ATLAS_MEGA =
+        NeoEcoCompat.id("textures/gui/tiered_workstation_mega.png");
+
+    private static final int TEXT_DARK = 0xFF303448;
+    private static final int TEXT_LIGHT = 0xFFECF1FA;
+    private static final int TEXT_MUTED = 0xFF9EA8C2;
+
+    private TieredWorkstationUI() {}
+
+    public static ModularUI create(TieredWorkstationControllerBlockEntity controller, Player player) {
+        WorkstationTier tier = controller.getTier();
+        boolean isMega = tier == WorkstationTier.MEGA;
+        int accentArgb = 0xFF000000 | tier.accentColor();
+
+        UIElement root = new UIElement();
+        root.layout(l -> l.width(WIDTH).height(HEIGHT).paddingAll(0));
+        root.setOverflowVisible(true);
+        root.style(s -> s.backgroundTexture(
+            SpriteTexture.of(isMega ? ATLAS_MEGA : ATLAS_COMPACT).setSprite(0, 0, WIDTH, HEIGHT)
+        ));
+
+        // ---- Live synced telemetry & task queue state ----
+        final int[] scrollOffset = { 0 };
+        final CompoundTag[] liveState = { snapshot(controller, 0) };
+
+        BindableValue<Integer> offsetSync = new BindableValue<>(0);
+        offsetSync.setDisplay(false);
+        offsetSync.bind(DataBindingBuilder.intValC2S(val -> scrollOffset[0] = Math.max(0, val)).build());
+        root.addChild(offsetSync);
+
+        RPCEmitter returnTaskRpc = root.addRPCEvent(RPCEventBuilder.simple(UUID.class, id -> {
+            if (id != null && !controller.isRemoved()) {
+                controller.returnSingleBatch(id);
+            }
+        }));
+
+        BindableValue<Tag> stateSync = new BindableValue<>(liveState[0]);
+        stateSync.setDisplay(false);
+        stateSync.bind(DataBindingBuilder.tagS2C(() -> snapshot(controller, scrollOffset[0])).build());
+
+        // ---- Header title & formed pill ----
+        root.addChild(text(
+            Component.translatable(controller.getBlockState().getBlock().getDescriptionId()),
+            26, 8, 130, 10, TEXT_DARK, 8
+        ));
+        TextElement formedBadge = text(Component.empty(), 162, 4, 78, 8, 0xFF226B58, 7);
+        formedBadge.textStyle(ts -> ts.textAlignHorizontal(Horizontal.RIGHT));
+        root.addChild(formedBadge);
+
+        // ---- Telemetry Dark Display Screen (x=7..171, y=26..80) ----
+        TextElement lineParallel = text(Component.empty(), 12, 32, 154, 10, TEXT_LIGHT, 8);
+        TextElement lineOccupancy = text(Component.empty(), 12, 43, 154, 9, 0xFF8DE4FF, 7);
+        TextElement lineStatus = text(Component.empty(), 12, 68, 154, 9, TEXT_MUTED, 7);
+        root.addChild(lineParallel);
+        root.addChild(lineOccupancy);
+        root.addChild(lineStatus);
+
+        // ECO Parallelism Occupancy Bar inside recessed chevron track (x=13, y=55, w=152, h=8)
+        UIElement parallelBar = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                CompoundTag st = liveState[0];
+                long active = Math.max(0L, st.getLong("activeParallel"));
+                long max = Math.max(1L, st.getInt("parallel"));
+                double ratio = Math.clamp((double) active / (double) max, 0.0D, 1.0D);
+                int fillW = active > 0L ? Math.max(3, (int) Math.round(getSizeWidth() * ratio)) : 0;
+                if (fillW > 0) {
+                    int x = (int) getPositionX();
+                    int y = (int) getPositionY();
+                    int h = (int) getSizeHeight();
+                    int topColor = isMega ? 0xFFC07BFF : 0xFF4BE8AC;
+                    int botColor = isMega ? 0xFF7D3AD9 : 0xFF209D71;
+                    context.graphics.fillGradient(x, y, x + fillW, y + h, topColor, botColor);
+                    // ECO diagonal highlight stripes across filled occupancy bar
+                    int stripe = isMega ? 0x44FFFFFF : 0x44FFFFFF;
+                    for (int sx = 2; sx < fillW - 2; sx += 6) {
+                        context.graphics.fill(x + sx, y + 1, x + sx + 2, y + h - 1, stripe);
+                    }
+                }
+            }
+        };
+        parallelBar.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(13).top(55).width(152).height(8));
+        addTooltip(parallelBar, () -> {
+            CompoundTag st = liveState[0];
+            long active = Math.max(0L, st.getLong("activeParallel"));
+            int max = Math.max(0, st.getInt("parallel"));
+            double pct = max <= 0 ? 0.0D : Math.min(100.0D, active * 100.0D / max);
+            return List.of(
+                Component.translatable("gui.neoecoae_compat.workstation.parallel_bar_tip",
+                    DisplayNumbers.grouped(active), DisplayNumbers.grouped(max), String.format("%.1f%%", pct))
+                    .withStyle(ChatFormatting.AQUA),
+                Component.translatable("gui.neoecoae_compat.workstation.energy_line",
+                    DisplayNumbers.compact(st.getLong("aeStored")),
+                    DisplayNumbers.compact(st.getLong("aeMax")),
+                    st.getBoolean("fePref") ? "FE" : "AE").withStyle(ChatFormatting.GRAY)
+            );
+        });
+        root.addChild(parallelBar);
+
+        // ---- Upgrade Module Bay (x=7..171, y=84..122) ----
+        root.addChild(text(
+            Component.translatable("gui.neoecoae_compat.workstation.module_slots_label", tier.moduleSlots()),
+            12, 88, 154, 9, TEXT_MUTED, 7
+        ));
+        IItemHandlerModifiable modInv = controller.getModuleInventory();
+        int slots = tier.moduleSlots();
+        for (int i = 0; i < slots; i++) {
+            final int slotIdx = i;
+            int sx = isMega ? (19 + i * 24) : 81;
+            ItemSlot slot = new ItemSlot(new ItemHandlerSlot(modInv, slotIdx) {
+                @Override
+                public int getMaxStackSize(ItemStack stack) { return 1; }
+            });
+            slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(sx).top(101).width(16).height(16));
+            slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
+                if (modInv.getStackInSlot(slotIdx).isEmpty()) {
+                    e.hoverTooltips = new HoverTooltips(
+                        List.of(Component.translatable("gui.neoecoae.workstation.module_slot_empty").withStyle(ChatFormatting.GRAY)),
+                        null, null, null
+                    );
+                }
+            });
+            root.addChild(slot);
+        }
+
+        // ---- Right Top: 3 Toggle Switches ----
+        root.addChild(toggleSwitch(
+            "gui.neoecoae_compat.workstation.btn_overclock", 179, 29, 59, 13,
+            () -> liveState[0].getBoolean("overclocked"), accentArgb,
+            controller::toggleOverclocked,
+            () -> List.of(Component.translatable("gui.neoecoae_compat.workstation.btn_overclock_tip").withStyle(ChatFormatting.YELLOW))
+        ));
+        root.addChild(toggleSwitch(
+            "gui.neoecoae_compat.workstation.btn_cooling", 179, 44, 59, 13,
+            () -> liveState[0].getBoolean("activeCooling") || liveState[0].getBoolean("smartCooling"), 0xFF3AC4FF,
+            controller::toggleActiveCooling,
+            () -> List.of(Component.translatable("gui.neoecoae_compat.workstation.btn_cooling_tip").withStyle(ChatFormatting.AQUA))
+        ));
+        root.addChild(toggleSwitch(
+            "gui.neoecoae_compat.workstation.btn_preheat", 179, 59, 59, 13,
+            () -> liveState[0].getBoolean("preheating"), 0xFFFFA040,
+            controller::togglePreheating,
+            () -> List.of(Component.translatable("gui.neoecoae_compat.workstation.btn_preheat_tip").withStyle(ChatFormatting.GOLD))
+        ));
+
+        // ---- Right Mid: Live Thermometer + Twin Fluid Gauges ----
+        UIElement thermometer = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                CompoundTag st = liveState[0];
+                double tempK = st.contains("tempK") ? st.getDouble("tempK") : LargeWorkstationThermal.MIN_TEMPERATURE;
+                boolean overheated = st.getBoolean("overheated");
+                double pct = Math.clamp(LargeWorkstationThermal.toPercent(tempK) / 100.0D, 0.0D, 1.0D);
+                int fillH = Math.max(2, (int) Math.round(getSizeHeight() * pct));
+                int x = (int) getPositionX();
+                int bottom = (int) (getPositionY() + getSizeHeight());
+                int w = (int) getSizeWidth();
+                int topColor = (overheated || pct >= 0.85D) ? 0xFFFF5555 : (pct >= 0.55D ? 0xFFFFC845 : 0xFF4BE8AC);
+                int botColor = (overheated || pct >= 0.85D) ? 0xFFB82525 : (pct >= 0.55D ? 0xFFD47A1E : 0xFF2896D8);
+                context.graphics.fillGradient(x, bottom - fillH, x + w - 2, bottom, topColor, botColor);
+            }
+        };
+        thermometer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(180).top(80).width(8).height(44));
+        thermometer.addEventListener(UIEvents.HOVER_TOOLTIPS, e ->
+            e.hoverTooltips = buildEcoTemperatureCard(liveState[0]));
+        root.addChild(thermometer);
+
+        IFluidHandler displayFluids = controller.getDisplayFluidHandler();
+        FluidSlot inputTank = new FluidSlot();
+        inputTank.bind(displayFluids, 0);
+        inputTank.setAllowClickFilled(false);
+        inputTank.setAllowClickDrained(false);
+        inputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+        inputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
+        inputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(196).top(79).width(18).height(46));
+        root.addChild(inputTank);
+
+        FluidSlot outputTank = new FluidSlot();
+        outputTank.bind(displayFluids, 1);
+        outputTank.setAllowClickFilled(false);
+        outputTank.setAllowClickDrained(false);
+        outputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+        outputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
+        outputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(221).top(79).width(18).height(46));
+        root.addChild(outputTank);
+
+        // ---- Bottom Right: ECO 3-Row Scrollable Task Queue (x=178, y=133, w=61, h=71) ----
+        UIElement queueContainer = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                CompoundTag q = liveState[0].getCompound("queue");
+                ListTag list = q.getList("tasks", Tag.TAG_COMPOUND);
+                int total = q.getInt("total");
+                int bx = (int) getPositionX();
+                int by = (int) getPositionY();
+                var font = Minecraft.getInstance().font;
+
+                if (list.isEmpty()) {
+                    String emptyStr = Component.translatable("gui.neoecoae_compat.workstation.queue_empty").getString();
+                    float s = Math.min(0.8f, 50f / Math.max(1, font.width(emptyStr)));
+                    context.pose.pushPose();
+                    context.pose.translate(bx + (55 - font.width(emptyStr) * s) / 2.0f, by + 31, 0);
+                    context.pose.scale(s, s, 1f);
+                    context.graphics.drawString(font, emptyStr, 0, 0, 0xFF3E4258, false);
+                    context.pose.popPose();
+                } else {
+                    var regs = player.level().registryAccess();
+                    for (int i = 0; i < Math.min(QUEUE_ROWS, list.size()); i++) {
+                        CompoundTag entry = list.getCompound(i);
+                        int ry = by + i * 24;
+                        boolean processed = entry.getBoolean("processed");
+                        boolean awaiting = entry.getBoolean("awaitingModule");
+                        boolean current = entry.getBoolean("current");
+
+                        // Status LED stripe on left of row
+                        int led = awaiting ? 0xFFFF5555 : (processed || current ? 0xFF55FF55 : 0xFFFFD84A);
+                        context.graphics.fill(bx + 2, ry + 3, bx + 4, ry + 20, led);
+
+                        // Output item icon (or colored fluid/chemical emblem)
+                        ItemStack iconStack = entry.contains("item", Tag.TAG_COMPOUND)
+                            ? ItemStack.parseOptional(regs, entry.getCompound("item")) : ItemStack.EMPTY;
+                        if (!iconStack.isEmpty()) {
+                            context.graphics.renderItem(iconStack, bx + 6, ry + 3);
+                        } else {
+                            int badgeCol = entry.contains("fluid", Tag.TAG_COMPOUND) ? 0xFF44AAFF : 0xFFC07BFF;
+                            context.graphics.fill(bx + 7, ry + 5, bx + 20, ry + 18, 0xFF282C3E);
+                            context.graphics.fill(bx + 9, ry + 7, bx + 18, ry + 16, badgeCol);
+                        }
+
+                        // Compact count text (e.g. x2.1G)
+                        String cnt = "×" + DisplayNumbers.compact(entry.getLong("count"));
+                        float cs = Math.min(0.78f, 29f / Math.max(1, font.width(cnt)));
+                        context.pose.pushPose();
+                        context.pose.translate(bx + 24, ry + 7, 0);
+                        context.pose.scale(cs, cs, 1f);
+                        context.graphics.drawString(font, cnt, 0, 0, 0xFFF2F6FF, true);
+                        context.pose.popPose();
+                    }
+                }
+
+                // Scrollbar thumb on right track (x = bx + 57, y = by + 1..69, width = 2)
+                int maxOff = Math.max(0, total - QUEUE_ROWS);
+                int thumbH = maxOff == 0 ? 67 : Math.max(12, 67 * QUEUE_ROWS / Math.max(QUEUE_ROWS, total));
+                int thumbY = maxOff == 0 ? 0 : (int) Math.round((67 - thumbH) * (double) Math.min(scrollOffset[0], maxOff) / maxOff);
+                context.graphics.fill(bx + 58, by + 1 + thumbY, bx + 60, by + 1 + thumbY + thumbH,
+                    maxOff > 0 ? accentArgb : 0xFF9EA4BC);
+            }
+        };
+        queueContainer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133).width(61).height(71));
+        queueContainer.addEventListener(UIEvents.MOUSE_WHEEL, e -> {
+            int total = liveState[0].getCompound("queue").getInt("total");
+            int maxOff = Math.max(0, total - QUEUE_ROWS);
+            if (maxOff > 0 && e.deltaY != 0) {
+                int next = Math.clamp(scrollOffset[0] + (e.deltaY > 0 ? -1 : 1), 0, maxOff);
+                if (next != scrollOffset[0]) {
+                    scrollOffset[0] = next;
+                    offsetSync.setValue(next);
+                }
+                e.stopImmediatePropagation();
+            }
+        });
+        root.addChild(queueContainer);
+
+        // Per-row click & tooltip hitboxes for the 3 task queue rows
+        for (int rowIdx = 0; rowIdx < QUEUE_ROWS; rowIdx++) {
+            final int idx = rowIdx;
+            UIElement rowHit = new UIElement();
+            rowHit.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133 + idx * 24).width(55).height(23));
+            rowHit.addEventListener(UIEvents.MOUSE_DOWN, e -> {
+                if (e.button == 1) { // Right-click blocked task to return inputs to ME
+                    ListTag list = liveState[0].getCompound("queue").getList("tasks", Tag.TAG_COMPOUND);
+                    if (idx < list.size()) {
+                        CompoundTag entry = list.getCompound(idx);
+                        if (entry.getBoolean("returnable") && entry.hasUUID("id")) {
+                            returnTaskRpc.send(entry.getUUID("id"));
+                            e.stopImmediatePropagation();
+                        }
+                    }
+                }
+            });
+            addTooltip(rowHit, () -> {
+                CompoundTag q = liveState[0].getCompound("queue");
+                ListTag list = q.getList("tasks", Tag.TAG_COMPOUND);
+                if (idx >= list.size()) {
+                    return List.of(
+                        Component.translatable("gui.neoecoae_compat.workstation.queue_title", q.getInt("total"))
+                            .withStyle(ChatFormatting.YELLOW),
+                        Component.translatable("gui.neoecoae_compat.workstation.queue_empty_tip")
+                            .withStyle(ChatFormatting.GRAY)
+                    );
+                }
+                CompoundTag entry = list.getCompound(idx);
+                List<Component> tip = new ArrayList<>();
+                String name = entry.getString("name");
+                tip.add(Component.literal(name.isEmpty() ? "?" : name).withStyle(ChatFormatting.WHITE));
+                tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_count",
+                    DisplayNumbers.grouped(entry.getLong("count"))).withStyle(ChatFormatting.AQUA));
+                if (entry.getBoolean("awaitingModule")) {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.pause_module").withStyle(ChatFormatting.RED));
+                } else if (entry.getBoolean("processed")) {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_delivering").withStyle(ChatFormatting.GREEN));
+                } else if (entry.getBoolean("current")) {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_running").withStyle(ChatFormatting.GREEN));
+                } else {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_waiting").withStyle(ChatFormatting.YELLOW));
+                }
+                if (entry.getBoolean("returnable")) {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_return_hint").withStyle(ChatFormatting.GRAY));
+                }
+                return tip;
+            });
+            root.addChild(rowHit);
+        }
+
+        // ---- Bottom Left: Player Inventory ----
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                int index = 9 + row * 9 + col;
+                ItemSlot slot = new ItemSlot(new Slot(player.getInventory(), index, 0, 0));
+                slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+                slot.slotStyle(s -> s.isPlayerSlot(true));
+                int x = 8 + col * 18;
+                int y = 132 + row * 18;
+                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+                root.addChild(slot);
+            }
+        }
+        for (int col = 0; col < 9; col++) {
+            ItemSlot slot = new ItemSlot(new Slot(player.getInventory(), col, 0, 0));
+            slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+            slot.slotStyle(s -> s.isPlayerSlot(true));
+            int x = 8 + col * 18;
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(190).width(16).height(16));
+            root.addChild(slot);
+        }
+
+        // ---- Left External ECO Side Button Bar ----
+        root.addChild(HostSideButtonBar.left(
+            sidePowerButton(controller, liveState),
+            sideTempUnitButton(),
+            sideBuildOrReturnButton(controller, player, liveState)
+        ));
+
+        // ---- Sync listener ----
+        Runnable refreshTexts = () -> {
+            CompoundTag data = liveState[0];
+            boolean formed = data.getBoolean("formed");
+            boolean smartCooling = data.getBoolean("smartCooling");
+            int parallel = data.getInt("parallel");
+            long activeParallel = Math.max(0L, data.getLong("activeParallel"));
+            int coolTier = data.getInt("coolTier");
+            double tempK = data.contains("tempK") ? data.getDouble("tempK") : LargeWorkstationThermal.MIN_TEMPERATURE;
+            int pause = data.getInt("pause");
+
+            formedBadge.setText(Component.translatable(formed
+                ? "gui.neoecoae_compat.workstation.formed"
+                : "gui.neoecoae_compat.workstation.unformed")
+                .withStyle(formed ? ChatFormatting.DARK_GREEN : ChatFormatting.DARK_RED));
+
+            lineParallel.setText(Component.translatable(
+                "gui.neoecoae_compat.workstation.parallel_line",
+                DisplayNumbers.grouped(parallel),
+                String.format("%.1fx", tier.energyMultiplier())
+            ));
+
+            lineOccupancy.setText(Component.translatable(
+                "gui.neoecoae_compat.workstation.occupancy_line",
+                DisplayNumbers.compact(activeParallel),
+                DisplayNumbers.compact(parallel)
+            ));
+
+            var unit = NEClientConfig.temperatureUnit();
+            String coolBadge = smartCooling ? "★" : (coolTier == 0 ? "BASE" : ("T" + coolTier));
+            lineStatus.setText(Component.translatable(
+                "gui.neoecoae_compat.workstation.status_line",
+                unit.format(tempK, 0) + " " + coolBadge,
+                pauseText(pause)
+            ));
+        };
+        refreshTexts.run();
+
+        stateSync.registerValueListener(tag -> {
+            if (tag instanceof CompoundTag data) {
+                liveState[0] = data;
+                refreshTexts.run();
+            }
+        });
+        root.addChild(stateSync);
+
+        return ECOModularUI.create(root, player);
+    }
+
+    private static Button sidePowerButton(TieredWorkstationControllerBlockEntity controller, CompoundTag[] liveState) {
+        Button button = HostSideButtonBar.createButton().noText();
+        UIElement icon = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                WorkstationTextures.powerPriority(liveState[0].getBoolean("fePref")).draw(
+                    context.graphics, context.mouseX, context.mouseY,
+                    getPositionX(), getPositionY(), getSizeWidth(), getSizeHeight(), context.partialTick
+                );
+            }
+        };
+        icon.setAllowHitTest(false);
+        icon.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(0).top(0).width(16).height(16));
+        button.addChild(icon);
+        button.setOnServerClick(e -> { if (e.button == 0) controller.togglePowerPriority(); });
+        addTooltip(button, () -> List.of(
+            Component.translatable("gui.neoecoae_compat.workstation.btn_power_prio").withStyle(ChatFormatting.GREEN),
+            Component.translatable("gui.neoecoae_compat.workstation.btn_power_prio_tip").withStyle(ChatFormatting.GRAY)
+        ));
+        return button;
+    }
+
+    private static Button sideTempUnitButton() {
+        Button button = HostSideButtonBar.createButton().noText();
+        UIElement label = new UIElement() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                var font = Minecraft.getInstance().font;
+                String symbol = NEClientConfig.temperatureUnit().symbol();
+                float scale = Math.min(1f, 14f / Math.max(1, font.width(symbol)));
+                context.pose.pushPose();
+                context.pose.translate(
+                    getPositionX() + (getSizeWidth() - font.width(symbol) * scale) / 2.0f,
+                    getPositionY() + (getSizeHeight() - font.lineHeight * scale) / 2.0f + 1.0f,
+                    0
+                );
+                context.pose.scale(scale, scale, 1);
+                context.graphics.drawString(font, symbol, 0, 0, 0xFFF2F2F2, true);
+                context.pose.popPose();
+            }
+        };
+        label.setAllowHitTest(false);
+        label.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(0).top(0).width(16).height(16));
+        button.addChild(label);
+        button.setOnClick(e -> { if (e.button == 0) NEClientConfig.cycleTemperatureUnit(); });
+        addTooltip(button, () -> List.of(
+            Component.translatable("gui.neoecoae.workstation.temperature_unit").withStyle(ChatFormatting.AQUA),
+            Component.translatable("gui.neoecoae_compat.workstation.temp_unit_hint").withStyle(ChatFormatting.GRAY)
+        ));
+        return button;
+    }
+
+    private static Button sideBuildOrReturnButton(
+        TieredWorkstationControllerBlockEntity controller,
+        Player player,
+        CompoundTag[] liveState
+    ) {
+        Button button = HostSideButtonBar.createButton().noText().addPostIcon(AETextures.icon(ECOIcon.CRAFT_HAMMER));
+        button.setOnServerClick(e -> {
+            if (e.button == 0 && player instanceof ServerPlayer sp) {
+                if (controller.isFormed()) controller.returnBlockedInputs();
+                else controller.autoBuild(sp);
+            }
+        });
+        addTooltip(button, () -> List.of(
+            Component.translatable(liveState[0].getBoolean("formed")
+                ? "gui.neoecoae_compat.workstation.btn_return_inputs"
+                : "gui.neoecoae_compat.workstation.btn_auto_build").withStyle(ChatFormatting.YELLOW),
+            Component.translatable("gui.neoecoae_compat.workstation.btn_auto_build_tip").withStyle(ChatFormatting.GRAY)
+        ));
+        return button;
+    }
+
+    private static Button toggleSwitch(
+        String langKey, int x, int y, int w, int h,
+        BooleanSupplier active, int ledColor, Runnable onServerToggle,
+        Supplier<List<Component>> tooltip
+    ) {
+        Button btn = new Button() {
+            @Override
+            public void drawBackgroundAdditional(GUIContext context) {
+                int bx = (int) getPositionX();
+                int by = (int) getPositionY();
+                int bw = (int) getSizeWidth();
+                int bh = (int) getSizeHeight();
+                boolean on = active.getAsBoolean();
+                boolean hover = isHover();
+                int bg = on ? (hover ? 0xFF3E455C : 0xFF33394D) : (hover ? 0xFFB0B3C4 : 0xFF9EA2B6);
+                int tl = on ? 0xFF1F2330 : 0xFFE6E8F2;
+                int br = on ? 0xFF6B7290 : 0xFF5D6178;
+                context.graphics.fill(bx, by, bx + bw, by + bh, bg);
+                context.graphics.fill(bx, by, bx + bw, by + 1, tl);
+                context.graphics.fill(bx, by, bx + 1, by + bh, tl);
+                context.graphics.fill(bx, by + bh - 1, bx + bw, by + bh, br);
+                context.graphics.fill(bx + bw - 1, by, bx + bw, by + bh, br);
+                context.graphics.fill(bx + 3, by + 3, bx + 6, by + bh - 3, on ? ledColor : 0xFF5A5E72);
+                var font = Minecraft.getInstance().font;
+                String text = Component.translatable(langKey).getString();
+                float scale = Math.min(0.85f, (bw - 12f) / Math.max(1, font.width(text)));
+                context.pose.pushPose();
+                context.pose.translate(bx + 9, by + (bh - font.lineHeight * scale) / 2.0f + 0.5f, 0);
+                context.pose.scale(scale, scale, 1.0f);
+                context.graphics.drawString(font, text, 0, 0, on ? 0xFFF2F6FF : 0xFF2C3042, false);
+                context.pose.popPose();
+            }
+        }.noText();
+        btn.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+        btn.buttonStyle(s -> s.baseTexture(IGuiTexture.EMPTY).hoverTexture(IGuiTexture.EMPTY).pressedTexture(IGuiTexture.EMPTY));
+        btn.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(w).height(h));
+        btn.setOnServerClick(e -> { if (e.button == 0) onServerToggle.run(); });
+        addTooltip(btn, tooltip);
+        return btn;
+    }
+
+    private static CompoundTag snapshot(TieredWorkstationControllerBlockEntity controller, int queueOffset) {
+        CompoundTag tag = new CompoundTag();
+        tag.putBoolean("formed", controller.isFormed());
+        tag.putBoolean("overclocked", controller.isOverclocked());
+        tag.putBoolean("activeCooling", controller.isActiveCooling());
+        tag.putBoolean("preheating", controller.isPreheating());
+        tag.putBoolean("smartCooling", controller.hasSmartCoolingModule());
+        tag.putBoolean("overheated", controller.isOverheated());
+        tag.putBoolean("temperatureEnabled", controller.isTemperatureEnabled());
+        tag.putInt("parallel", controller.getMaxBatchParallelism());
+        tag.putLong("activeParallel", controller.getActiveParallelCrafts());
+        tag.putInt("coolTier", controller.getCurrentCoolingTier());
+        tag.putDouble("tempK", controller.getTemperatureKelvin());
+        tag.putInt("recoveryTicks", controller.getRecoveryTicks());
+        tag.putDouble("procHeat", controller.getProcessingHeatPerSecond());
+        tag.putDouble("preheatRate", controller.getPreheatPerSecond());
+        tag.putDouble("coolRate", controller.getCoolingPerSecond());
+        tag.putDouble("natCoolRate", controller.getNaturalCoolingPerSecond());
+        tag.putDouble("netTempRate", controller.getTemperatureChangePerSecond());
+        tag.putDouble("energyMult", controller.getOverheatEnergyMultiplier());
+        tag.putDouble("speedMult", LargeWorkstationThermal.speedMultiplier(controller.getTemperatureKelvin()));
+        tag.putDouble("parallelShare", LargeWorkstationThermal.parallelCurve(controller.getTemperatureKelvin()));
+        tag.putInt("batches", controller.getPendingBatchCount());
+        tag.putInt("pause", controller.getLastPauseReason());
+        var tank = controller.getActiveCoolantTank();
+        tag.putLong("coolantMb", tank == null ? 0L : tank.getFluidAmount());
+        tag.putLong("aeStored", (long) controller.getAECurrentPower());
+        tag.putLong("aeMax", (long) controller.getAEMaxPower());
+        tag.putBoolean("fePref", controller.isFePreferred());
+        tag.put("queue", controller.buildTasksSnapshot(queueOffset, QUEUE_ROWS));
+        return tag;
+    }
+
+    private static Component pauseText(int pause) {
+        return switch (pause) {
+            case 1 -> Component.translatable("gui.neoecoae_compat.workstation.pause_module");
+            case 2 -> Component.translatable("gui.neoecoae_compat.workstation.pause_power");
+            case 3 -> Component.translatable("gui.neoecoae_compat.workstation.pause_extra");
+            case 4 -> Component.translatable("gui.neoecoae_compat.workstation.pause_cooling");
+            case 5 -> Component.translatable("gui.neoecoae_compat.workstation.pause_output");
+            default -> Component.translatable("gui.neoecoae_compat.workstation.pause_ok");
+        };
+    }
+
+    private static HoverTooltips buildEcoTemperatureCard(CompoundTag state) {
+        if (!state.getBoolean("temperatureEnabled")) {
+            return CraftingListCard.hover(CraftingListCard.builder()
+                .header(CraftingListCard.Glyph.THERMOMETER,
+                    Component.translatable("gui.neoecoae.workstation.thermal"),
+                    Component.translatable("gui.neoecoae.large_integrated_working_station.temperature_disabled"),
+                    CraftingTooltipCard.MUTED)
+                .text(Component.translatable("gui.neoecoae.workstation.thermal_disabled_hint"),
+                    Component.empty(), CraftingTooltipCard.MUTED)
+                .build());
+        }
+        var unit = NEClientConfig.temperatureUnit();
+        double temperature = state.contains("tempK") ? state.getDouble("tempK") : LargeWorkstationThermal.MIN_TEMPERATURE;
+        boolean overheated = state.getBoolean("overheated");
+        int tierBand = LargeWorkstationOverclock.forTemperature(true, temperature).coolingTier();
+        Component bandName = overheated
+            ? Component.translatable("gui.neoecoae.workstation.status_overheated")
+            : (tierBand == 0
+                ? Component.translatable("gui.neoecoae.workstation.band_regular")
+                : Component.translatable("gui.neoecoae.workstation.band", switch (tierBand) {
+                    case 2 -> "L4"; case 6 -> "L6"; case 9 -> "L9"; default -> "L" + tierBand;
+                }));
+        long limit = overheated ? 0L : Math.max(0L, state.getInt("parallel"));
+
+        var card = CraftingListCard.builder()
+            .header(CraftingListCard.Glyph.THERMOMETER,
+                Component.translatable("gui.neoecoae.workstation.temperature_setting"),
+                bandName, overheated ? CraftingListCard.DANGER : CraftingTooltipCard.MUTED)
+            .metrics(
+                Component.translatable("gui.neoecoae.workstation.card.current_temperature"),
+                Component.literal(unit.format(temperature, 2)),
+                overheated ? CraftingListCard.DANGER : CraftingTooltipCard.ACCENT,
+                Component.translatable("gui.neoecoae.workstation.card.current_parallel"),
+                Component.literal(CraftingTooltipCard.group(limit)),
+                CraftingTooltipCard.PRIMARY)
+            .space(2)
+            .row(null, CraftingTooltipCard.MUTED,
+                Component.translatable("gui.neoecoae.workstation.card.net_change"),
+                Component.translatable("gui.neoecoae.workstation.card.rate",
+                    unit.formatSigned(state.getDouble("netTempRate"), 2), unit.symbol()),
+                CraftingTooltipCard.PRIMARY);
+
+        ecoRateRow(card, "processing", "+", state.getDouble("procHeat"), CraftingTooltipCard.WARN, true);
+        ecoRateRow(card, "preheat", "+", state.getDouble("preheatRate"), CraftingTooltipCard.WARN, false);
+        ecoRateRow(card, "cooling", "-", state.getDouble("coolRate"), CraftingTooltipCard.CYAN, true);
+        ecoRateRow(card, "natural", "-", state.getDouble("natCoolRate"), CraftingTooltipCard.CYAN, false);
+
+        double energyShare = state.contains("energyMult") ? state.getDouble("energyMult") : 1.0D;
+        double speedShare = state.contains("speedMult") ? state.getDouble("speedMult") : 1.0D;
+        double parallelShare = state.contains("parallelShare") ? state.getDouble("parallelShare") : 1.0D;
+        if (!overheated && energyShare > 1.0D) {
+            card.banner(CraftingListCard.Glyph.WARNING,
+                Component.translatable("gui.neoecoae.workstation.status_overheat_penalty"),
+                Component.translatable("gui.neoecoae.workstation.overheat_penalty_detail",
+                    DisplayNumbers.decimal(energyShare, 2),
+                    DisplayNumbers.decimal(speedShare * 100.0D, 0) + "%",
+                    DisplayNumbers.decimal(parallelShare * 100.0D, 0) + "%"),
+                CraftingTooltipCard.WARN, CraftingListCard.WARN_BACKGROUND);
+        }
+        if (LargeWorkstationThermal.mediumRules()) {
+            card.row(null, CraftingTooltipCard.MUTED,
+                Component.translatable("gui.neoecoae.workstation.card.overheat_range"),
+                Component.translatable("gui.neoecoae.workstation.card.overheat_range_value",
+                    unit.format(LargeWorkstationThermal.PENALTY_START_TEMPERATURE, 0),
+                    unit.format(LargeWorkstationThermal.overheatTemperature(), 0)),
+                CraftingTooltipCard.MUTED);
+        }
+        if (overheated) {
+            int recoverySeconds = LargeWorkstationThermal.RECOVERY_TICKS / 20;
+            card.banner(CraftingListCard.Glyph.WARNING,
+                Component.translatable("gui.neoecoae.workstation.status_overheated"),
+                Component.translatable("gui.neoecoae.workstation.recovery_progress",
+                    DisplayNumbers.decimal(state.getInt("recoveryTicks") / 20.0D, 1), recoverySeconds),
+                CraftingListCard.DANGER, CraftingListCard.DANGER_BACKGROUND);
+        }
+        return CraftingListCard.hover(card.build());
+    }
+
+    private static void ecoRateRow(CraftingListCard.Builder card, String key, String sign, double value, int color, boolean always) {
+        if (!always && !(value > 0.0001D)) return;
+        var unit = NEClientConfig.temperatureUnit();
+        card.row(null, CraftingTooltipCard.MUTED,
+            Component.translatable("gui.neoecoae.workstation.card." + key).withColor(CraftingTooltipCard.MUTED),
+            Component.translatable("gui.neoecoae.workstation.card.rate_short",
+                sign + unit.formatDifference(value, 2), unit.symbol()),
+            color);
+    }
+
+    private static TextElement text(Component text, int x, int y, int width, int height, int color, int fontSize) {
+        TextElement el = new TextElement();
+        el.setText(text);
+        el.textStyle(s -> s.textColor(color).fontSize(fontSize).textShadow(false));
+        el.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(width).height(height));
+        return el;
+    }
+
+    private static void addTooltip(UIElement el, Supplier<List<Component>> lines) {
+        el.addEventListener(UIEvents.HOVER_TOOLTIPS, e ->
+            e.hoverTooltips = new HoverTooltips(lines.get(), null, null, null));
+    }
+}

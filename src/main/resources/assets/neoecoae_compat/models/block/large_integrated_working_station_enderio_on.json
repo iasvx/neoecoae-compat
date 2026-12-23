@@ -1,0 +1,10 @@
+{
+  "parent": "neoecoae:block/large_integrated_working_station_on",
+  "textures": {
+    "light_light": "neoecoae_compat:block/working_station/controller_formed/colored/enderio/controller_formed_light/dark_working",
+    "light_dark": "neoecoae_compat:block/working_station/controller_formed/colored/enderio/controller_formed_light/light_working",
+    "screen_dark": "neoecoae_compat:block/working_station/controller_formed/colored/enderio/controller_formed_screen_on/dark",
+    "screen_middle": "neoecoae_compat:block/working_station/controller_formed/colored/enderio/controller_formed_screen_on/middle",
+    "screen_light": "neoecoae_compat:block/working_station/controller_formed/colored/enderio/controller_formed_screen_on/light"
+  }
+}

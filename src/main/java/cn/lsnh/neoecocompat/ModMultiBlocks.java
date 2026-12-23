@@ -1,0 +1,164 @@
+package cn.lsnh.neoecocompat;
+
+import cn.dancingsnow.neoecoae.all.NEMultiBlocks;
+import cn.dancingsnow.neoecoae.api.multiblock.ECOMultiblockRequirement;
+import cn.dancingsnow.neoecoae.multiblock.definition.MultiBlockDefinition;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationBlock;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationInputHatchBlock;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlock;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationOutputHatchBlock;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationPartBlock;
+import cn.lsnh.neoecocompat.workstation.WorkstationTier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+
+import java.util.List;
+
+/**
+ * Registers MultiBlockDefinitions for Compact (2x2x2) and Mega (5x3x3) workstations
+ * into NeoECOAE's preview registry (JEI / EMI) and supplies them to MultiBlockPlacementService.
+ */
+public final class ModMultiBlocks {
+    public static final ResourceLocation ECO_SMART_COOLING_ID =
+        ResourceLocation.fromNamespaceAndPath("neoecoae", "large_integrated_working_station_smart_cooling_module");
+
+    private static MultiBlockDefinition compactDefinition;
+    private static MultiBlockDefinition megaDefinition;
+
+    private ModMultiBlocks() {}
+
+    public static synchronized void registerDefinitions() {
+        if (compactDefinition == null) {
+            compactDefinition = buildCompact();
+            NEMultiBlocks.DEFINITIONS.add(compactDefinition);
+        }
+        if (megaDefinition == null) {
+            megaDefinition = buildMega();
+            NEMultiBlocks.DEFINITIONS.add(megaDefinition);
+        }
+    }
+
+    public static MultiBlockDefinition forTier(WorkstationTier tier) {
+        if (compactDefinition == null || megaDefinition == null) {
+            registerDefinitions();
+        }
+        return tier == WorkstationTier.COMPACT ? compactDefinition : megaDefinition;
+    }
+
+    private static ECOMultiblockRequirement coolingOptionalRequirement(BlockState defaultCasing) {
+        Block smartCooling = BuiltInRegistries.BLOCK.getOptional(ECO_SMART_COOLING_ID).orElse(null);
+        if (smartCooling == null) {
+            return ECOMultiblockRequirement.of(defaultCasing);
+        }
+        BlockState smartDefault = smartCooling.defaultBlockState();
+        if (smartDefault.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            List<BlockState> alts = BlockStateProperties.HORIZONTAL_FACING.getPossibleValues().stream()
+                .map(dir -> smartDefault.setValue(BlockStateProperties.HORIZONTAL_FACING, dir))
+                .toList();
+            return new ECOMultiblockRequirement(defaultCasing, alts);
+        }
+        return new ECOMultiblockRequirement(defaultCasing, List.of(smartDefault));
+    }
+
+    /** Compact 2x2x2: controller at canonical anchor (1, 1, 0), footprint x=[0..1], y=[0..1], z=[0..1]. */
+    private static MultiBlockDefinition buildCompact() {
+        BlockState casing = ModBlocks.COMPACT_CASING.get().defaultBlockState();
+        BlockState controller = ModBlocks.COMPACT_CONTROLLER.get().defaultBlockState()
+            .setValue(TieredWorkstationBlock.FACING, Direction.NORTH);
+        BlockState iface = ModBlocks.COMPACT_INTERFACE.get().defaultBlockState()
+            .setValue(TieredWorkstationInterfaceBlock.FACING, Direction.NORTH);
+        BlockState outputHatch = ModBlocks.COMPACT_OUTPUT_HATCH.get().defaultBlockState();
+        BlockState inputHatch = ModBlocks.COMPACT_INPUT_HATCH.get().defaultBlockState();
+
+        return MultiBlockDefinition.builder(ModBlocks.COMPACT_CONTROLLER)
+            // Lower layer (y = 0)
+            .setBlock(new BlockPos(0, 0, 0), casing)
+            .setBlock(new BlockPos(1, 0, 0), iface)
+            .setBlock(new BlockPos(0, 0, 1), outputHatch)
+            .setBlock(new BlockPos(1, 0, 1), inputHatch)
+            // Upper layer (y = 1)
+            .setBlock(new BlockPos(0, 1, 0), casing)
+            .setBlock(new BlockPos(1, 1, 0), controller)
+            .setBlock(new BlockPos(0, 1, 1), casing)
+            .setRequirement(new BlockPos(1, 1, 1), coolingOptionalRequirement(casing))
+            .onFormed(ModMultiBlocks::markPreviewFormed)
+            .create(def -> {});
+    }
+
+    /** Mega 5x3x3: controller at canonical anchor (1, 1, 0), footprint x=[-1..3], y=[0..2], z=[0..2]. */
+    private static MultiBlockDefinition buildMega() {
+        BlockState casing = ModBlocks.MEGA_CASING.get().defaultBlockState();
+        BlockState core = ModBlocks.MEGA_CORE.get().defaultBlockState();
+        BlockState controller = ModBlocks.MEGA_CONTROLLER.get().defaultBlockState()
+            .setValue(TieredWorkstationBlock.FACING, Direction.NORTH);
+        BlockState iface = ModBlocks.MEGA_INTERFACE.get().defaultBlockState()
+            .setValue(TieredWorkstationInterfaceBlock.FACING, Direction.SOUTH);
+        BlockState outputHatch = ModBlocks.MEGA_OUTPUT_HATCH.get().defaultBlockState();
+        BlockState inputHatch = ModBlocks.MEGA_INPUT_HATCH.get().defaultBlockState();
+
+        var builder = MultiBlockDefinition.builder(ModBlocks.MEGA_CONTROLLER);
+
+        // Layer y = 0: full 5x3 base of casings, with Output / Interface / Input centered at the back (z = 2)
+        for (int x = -1; x <= 3; x++) {
+            for (int z = 0; z <= 2; z++) {
+                BlockPos p = new BlockPos(x, 0, z);
+                if (z == 2 && x == 0) builder.setBlock(p, outputHatch);
+                else if (z == 2 && x == 1) builder.setBlock(p, iface);
+                else if (z == 2 && x == 2) builder.setBlock(p, inputHatch);
+                else builder.setBlock(p, casing);
+            }
+        }
+
+        // Layer y = 1: front [casing, core, controller, core, casing], mid [5x core], back [casing, casing, casing/smartCooling, casing, casing]
+        builder.setBlock(new BlockPos(-1, 1, 0), casing);
+        builder.setBlock(new BlockPos(0, 1, 0), core);
+        builder.setBlock(new BlockPos(1, 1, 0), controller);
+        builder.setBlock(new BlockPos(2, 1, 0), core);
+        builder.setBlock(new BlockPos(3, 1, 0), casing);
+        for (int x = -1; x <= 3; x++) {
+            builder.setBlock(new BlockPos(x, 1, 1), core);
+        }
+        builder.setBlock(new BlockPos(-1, 1, 2), casing);
+        builder.setBlock(new BlockPos(0, 1, 2), casing);
+        builder.setRequirement(new BlockPos(1, 1, 2), coolingOptionalRequirement(casing));
+        builder.setBlock(new BlockPos(2, 1, 2), casing);
+        builder.setBlock(new BlockPos(3, 1, 2), casing);
+
+        // Layer y = 2: casing perimeter (corners act as FE/ME power ports), 3x core in center row (z = 1, x = 0..2)
+        for (int x = -1; x <= 3; x++) {
+            for (int z = 0; z <= 2; z++) {
+                BlockPos p = new BlockPos(x, 2, z);
+                if (z == 1 && x >= 0 && x <= 2) builder.setBlock(p, core);
+                else builder.setBlock(p, casing);
+            }
+        }
+
+        return builder
+            .onFormed(ModMultiBlocks::markPreviewFormed)
+            .create(def -> {});
+    }
+
+    private static void markPreviewFormed(BlockPos pos, net.minecraft.world.level.Level level) {
+        BlockState state = level.getBlockState(pos);
+        BlockState next = state;
+        if (next.hasProperty(TieredWorkstationBlock.FORMED)) {
+            next = next.setValue(TieredWorkstationBlock.FORMED, true);
+        } else if (next.hasProperty(TieredWorkstationPartBlock.FORMED)) {
+            next = next.setValue(TieredWorkstationPartBlock.FORMED, true);
+        } else if (next.hasProperty(TieredWorkstationInterfaceBlock.FORMED)) {
+            next = next.setValue(TieredWorkstationInterfaceBlock.FORMED, true);
+        } else if (next.hasProperty(TieredWorkstationInputHatchBlock.FORMED)) {
+            next = next.setValue(TieredWorkstationInputHatchBlock.FORMED, true);
+        } else if (next.hasProperty(TieredWorkstationOutputHatchBlock.FORMED)) {
+            next = next.setValue(TieredWorkstationOutputHatchBlock.FORMED, true);
+        }
+        if (next != state) {
+            level.setBlockAndUpdate(pos, next);
+        }
+    }
+}

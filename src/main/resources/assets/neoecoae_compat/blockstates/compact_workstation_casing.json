@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "power_port=false": { "model": "neoecoae_compat:block/compact_workstation_casing" },
+    "power_port=true":  { "model": "neoecoae_compat:block/compact_workstation_casing_port" }
+  }
+}

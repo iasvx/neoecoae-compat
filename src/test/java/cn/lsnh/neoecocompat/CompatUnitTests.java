@@ -1,0 +1,414 @@
+package cn.lsnh.neoecocompat;
+
+import appeng.api.stacks.AEFluidKey;
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.KeyCounter;
+import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
+import cn.dancingsnow.neoecoae.recipe.LargeIntegratedWorkingStationRecipe;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipe;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipeGroup;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipes;
+import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockRotation;
+import cn.lsnh.neoecocompat.compat.enderio.EnderIOWorkstationCompat;
+import cn.lsnh.neoecocompat.compat.mekanism.MekanismJeiHelper;
+import cn.lsnh.neoecocompat.compat.mekanism.MekanismWorkstationCompat;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationStructure;
+import cn.lsnh.neoecocompat.workstation.WorkstationTier;
+import com.enderio.enderio.content.machines.alloy.AlloySmeltingRecipe;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import me.ramidzkh.mekae2.ae2.MekanismKey;
+import mekanism.api.MekanismAPI;
+import mekanism.api.chemical.Chemical;
+import mekanism.api.chemical.ChemicalStack;
+import mekanism.api.recipes.MekanismRecipeTypes;
+import mekanism.api.recipes.basic.BasicChemicalInfuserRecipe;
+import mekanism.api.recipes.basic.BasicCombinerRecipe;
+import mekanism.api.recipes.basic.BasicCrushingRecipe;
+import mekanism.api.recipes.basic.BasicElectrolysisRecipe;
+import mekanism.api.recipes.basic.BasicMetallurgicInfuserRecipe;
+import mekanism.api.recipes.basic.BasicPressurizedReactionRecipe;
+import mekanism.api.recipes.basic.BasicPurifyingRecipe;
+import mekanism.api.recipes.basic.BasicSawmillRecipe;
+import mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.common.crafting.SizedIngredient;
+import net.neoforged.neoforge.fluids.FluidStack;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CompatUnitTests {
+
+    private static RegistryAccess.Frozen registries() {
+        return RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+    }
+
+    private static Holder<Chemical> chemical(String path) {
+        return MekanismAPI.CHEMICAL_REGISTRY.getHolderOrThrow(
+            net.minecraft.resources.ResourceKey.create(
+                MekanismAPI.CHEMICAL_REGISTRY_NAME,
+                ResourceLocation.fromNamespaceAndPath("mekanism", path)
+            )
+        );
+    }
+
+    @Test
+    void joulesToFeConversionMatchesMekanismRatio() {
+        assertEquals(0L, MekanismWorkstationCompat.joulesToFe(0L));
+        assertEquals(1L, MekanismWorkstationCompat.joulesToFe(1L));
+        assertEquals(20L, MekanismWorkstationCompat.joulesToFe(50L));
+        assertEquals(80L, MekanismWorkstationCompat.joulesToFe(200L));
+        assertEquals(4_000L, MekanismWorkstationCompat.joulesToFe(10_000L));
+        assertEquals(40_000_000L, MekanismWorkstationCompat.joulesToFe(100_000_000L));
+        assertEquals(Long.MAX_VALUE, MekanismWorkstationCompat.joulesToFe(
+            BigInteger.valueOf(Long.MAX_VALUE).multiply(BigInteger.TEN)));
+    }
+
+    @Test
+    void upgradeCardsAreRegisteredAndAcceptedByWorkstation() {
+        var eioItem = BuiltInRegistries.ITEM.getOptional(ModItems.ENDERIO_CARD_ID);
+        var mekItem = BuiltInRegistries.ITEM.getOptional(ModItems.MEKANISM_CARD_ID);
+        assertTrue(eioItem.isPresent(), "Ender IO upgrade card item should be registered");
+        assertTrue(mekItem.isPresent(), "Mekanism upgrade card item should be registered");
+
+        ItemStack eioStack = new ItemStack(eioItem.get());
+        ItemStack mekStack = new ItemStack(mekItem.get());
+        assertTrue(LargeWorkstationModule.isUpgradeCard(eioStack));
+        assertTrue(LargeWorkstationModule.isUpgradeCard(mekStack));
+
+        assertEquals(EnderIOWorkstationCompat.MODULE_ID, ECOWorkstationModules.fromCard(eioStack).id());
+        assertEquals(MekanismWorkstationCompat.MODULE_ID, ECOWorkstationModules.fromCard(mekStack).id());
+    }
+
+    @Test
+    void upgradeCardCraftingRecipesDecodeAgainstRealRegistries() throws IOException {
+        var ops = registries().createSerializationContext(JsonOps.INSTANCE);
+        for (String name : List.of("workstation_module_enderio.json", "workstation_module_mekanism.json")) {
+            String resourcePath = "/data/neoecoae_compat/recipe/large_integrated_working_station/" + name;
+            try (var stream = CompatUnitTests.class.getResourceAsStream(resourcePath)) {
+                assertNotNull(stream, "Missing classpath recipe resource: " + resourcePath);
+                String content = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                JsonObject json = JsonParser.parseString(content).getAsJsonObject();
+                var parsed = LargeIntegratedWorkingStationRecipe.Serializer.CODEC.codec().parse(ops, json);
+                assertTrue(parsed.result().isPresent(), "Failed to decode " + name + ": " + parsed.error());
+                var recipe = parsed.result().get();
+                assertFalse(recipe.display().inputItems().isEmpty());
+                assertFalse(recipe.display().itemOutput().isEmpty());
+                assertEquals(16_384_000, recipe.display().energy());
+            }
+        }
+    }
+
+    @Test
+    void enderioAlloySmeltingEndToEndAdaptationAndMatching() {
+        var regs = registries();
+        RecipeManager manager = new RecipeManager(regs);
+        ResourceLocation recipeId = NeoEcoCompat.id("test/dark_steel");
+        var alloyRecipe = new AlloySmeltingRecipe(
+            List.of(
+                SizedIngredient.of(Items.IRON_INGOT, 1),
+                SizedIngredient.of(Items.COAL, 1),
+                SizedIngredient.of(Items.OBSIDIAN, 1)
+            ),
+            new ItemStack(Items.NETHERITE_INGOT, 1),
+            12_000,
+            0.5f,
+            false
+        );
+        manager.replaceRecipes(List.of(new RecipeHolder<>(recipeId, alloyRecipe)));
+
+        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
+        assertEquals(1, groups.size());
+        LargeWorkstationRecipeGroup group = groups.getFirst();
+        assertTrue(group.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty(),
+            "Must require Ender IO upgrade card");
+        var unlocked = group.availableVariants(EnderIOWorkstationCompat.MODULE_ID);
+        assertEquals(1, unlocked.size());
+
+        LargeWorkstationRecipe adapted = unlocked.getFirst().recipe();
+        assertEquals(0L, adapted.energy());
+        assertEquals(12_000L, adapted.feEnergy());
+        assertEquals(EnderIOWorkstationCompat.ALLOY_SMELTING_TYPE, adapted.sourceType());
+
+        KeyCounter inputs = new KeyCounter();
+        inputs.add(AEItemKey.of(Items.IRON_INGOT), 2);
+        inputs.add(AEItemKey.of(Items.COAL), 2);
+        inputs.add(AEItemKey.of(Items.OBSIDIAN), 2);
+        KeyCounter outputs = new KeyCounter();
+        outputs.add(AEItemKey.of(Items.NETHERITE_INGOT), 2);
+        assertEquals(2L, adapted.matchingMultiplier(inputs, outputs));
+    }
+
+    @Test
+    void mekanismSeriesEndToEndAdaptationIncludingChemicals() {
+        var regs = registries();
+        RecipeManager manager = new RecipeManager(regs);
+
+        var redstone = chemical("redstone");
+        var oxygen = chemical("oxygen");
+        var hydrogen = chemical("hydrogen");
+        var waterVapor = chemical("water_vapor");
+
+        ResourceLocation crushId = NeoEcoCompat.id("test/mek_crush");
+        ResourceLocation combineId = NeoEcoCompat.id("test/mek_combine");
+        ResourceLocation sawId = NeoEcoCompat.id("test/mek_saw");
+        ResourceLocation infuseId = NeoEcoCompat.id("test/mek_infuse");
+        ResourceLocation purifyId = NeoEcoCompat.id("test/mek_purify");
+        ResourceLocation prcId = NeoEcoCompat.id("test/mek_prc");
+        ResourceLocation chemInfuseId = NeoEcoCompat.id("test/mek_chem_infuse");
+        ResourceLocation separateId = NeoEcoCompat.id("test/mek_separate");
+
+        manager.replaceRecipes(List.of(
+            new RecipeHolder<>(crushId, new BasicCrushingRecipe(
+                IngredientCreatorAccess.item().from(Items.COBBLESTONE, 1),
+                new ItemStack(Items.GRAVEL, 1)
+            )),
+            new RecipeHolder<>(combineId, new BasicCombinerRecipe(
+                IngredientCreatorAccess.item().from(Items.RAW_IRON, 8),
+                IngredientCreatorAccess.item().from(Items.COBBLESTONE, 1),
+                new ItemStack(Items.IRON_ORE, 1)
+            )),
+            new RecipeHolder<>(sawId, new BasicSawmillRecipe(
+                IngredientCreatorAccess.item().from(Items.OAK_LOG, 1),
+                new ItemStack(Items.OAK_PLANKS, 6),
+                new ItemStack(Items.STICK, 1),
+                0.25D
+            )),
+            new RecipeHolder<>(infuseId, new BasicMetallurgicInfuserRecipe(
+                IngredientCreatorAccess.item().from(Items.IRON_INGOT, 1),
+                IngredientCreatorAccess.chemicalStack().from(redstone.value(), 10),
+                new ItemStack(Items.REDSTONE_BLOCK, 1),
+                false
+            )),
+            new RecipeHolder<>(purifyId, new BasicPurifyingRecipe(
+                IngredientCreatorAccess.item().from(Items.RAW_IRON, 1),
+                IngredientCreatorAccess.chemicalStack().from(oxygen.value(), 1),
+                new ItemStack(Items.IRON_NUGGET, 2),
+                true
+            )),
+            new RecipeHolder<>(prcId, new BasicPressurizedReactionRecipe(
+                IngredientCreatorAccess.item().from(Items.COAL, 1),
+                IngredientCreatorAccess.fluid().from(new FluidStack(Fluids.WATER, 100)),
+                IngredientCreatorAccess.chemicalStack().from(oxygen.value(), 100),
+                500L,
+                100,
+                new ItemStack(Items.CHARCOAL, 1),
+                new ChemicalStack(hydrogen, 100L)
+            )),
+            new RecipeHolder<>(chemInfuseId, new BasicChemicalInfuserRecipe(
+                IngredientCreatorAccess.chemicalStack().from(hydrogen.value(), 2),
+                IngredientCreatorAccess.chemicalStack().from(oxygen.value(), 1),
+                new ChemicalStack(waterVapor, 2L)
+            )),
+            new RecipeHolder<>(separateId, new BasicElectrolysisRecipe(
+                IngredientCreatorAccess.fluid().from(new FluidStack(Fluids.WATER, 2)),
+                1L,
+                new ChemicalStack(hydrogen, 2L),
+                new ChemicalStack(oxygen, 1L)
+            ))
+        ));
+
+        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
+        assertEquals(8, groups.size(), "All 8 Mekanism test recipes should adapt cleanly");
+
+        for (LargeWorkstationRecipeGroup group : groups) {
+            assertTrue(group.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty(),
+                "Mekanism recipe must be locked without Mekanism card: " + group.representative().id());
+            assertEquals(1, group.availableVariants(MekanismWorkstationCompat.MODULE_ID).size(),
+                "Mekanism recipe must unlock with Mekanism card: " + group.representative().id());
+        }
+
+        // Verify perTickUsage scaling on Purifying Chamber (1 mB/t * 200t = 200 mB Oxygen)
+        LargeWorkstationRecipe purify = LargeWorkstationRecipes.getGroup(manager, regs, purifyId).representative();
+        assertEquals(1, purify.extraInputs().size());
+        assertEquals(200L, purify.extraInputs().getFirst().amount());
+        assertEquals(MekanismKey.of(new ChemicalStack(oxygen, 1L)), purify.extraInputs().getFirst().what());
+        assertEquals(16_000L, purify.feEnergy());
+
+        // Verify Metallurgic Infusing matches both with and without chemical in pattern
+        LargeWorkstationRecipe infuse = LargeWorkstationRecipes.getGroup(manager, regs, infuseId).representative();
+        assertEquals(10L, infuse.extraInputs().getFirst().amount());
+        KeyCounter infuseInputs = new KeyCounter();
+        infuseInputs.add(AEItemKey.of(Items.IRON_INGOT), 1);
+        infuseInputs.add(MekanismKey.of(new ChemicalStack(redstone, 1L)), 10);
+        KeyCounter infuseOutputs = new KeyCounter();
+        infuseOutputs.add(AEItemKey.of(Items.REDSTONE_BLOCK), 1);
+        assertTrue(infuse.matches(infuseInputs, infuseOutputs));
+
+        // Verify Electrolytic Separator: Water -> 2 H2 + 1 O2
+        LargeWorkstationRecipe sep = LargeWorkstationRecipes.getGroup(manager, regs, separateId).representative();
+        KeyCounter sepIn = new KeyCounter();
+        sepIn.add(AEFluidKey.of(Fluids.WATER), 2);
+        KeyCounter sepOut = new KeyCounter();
+        sepOut.add(MekanismKey.of(new ChemicalStack(hydrogen, 1L)), 2);
+        sepOut.add(MekanismKey.of(new ChemicalStack(oxygen, 1L)), 1);
+        assertTrue(sep.matches(sepIn, sepOut));
+        assertEquals(160L, sep.feEnergy());
+
+        // Verify PRC energy: (5 J/t * 100t + 500 J) = 1000 J = 400 FE
+        LargeWorkstationRecipe prc = LargeWorkstationRecipes.getGroup(manager, regs, prcId).representative();
+        assertEquals(400L, prc.feEnergy());
+        assertEquals(1, prc.extraInputs().size());
+        assertEquals(1, prc.additionalOutputs().size());
+
+        // Verify pigment machines are excluded
+        var mekModule = ECOWorkstationModules.find(MekanismWorkstationCompat.MODULE_ID);
+        assertNotNull(mekModule);
+        assertEquals(22, mekModule.sourceTypes().size());
+        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PAINTING));
+        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING));
+        assertFalse(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_MIXING));
+
+        // Verify JEI chemical slot layout assignment
+        assertTrue(MekanismJeiHelper.hasChemicalSlot(infuse));
+        assertTrue(MekanismJeiHelper.usesLeftTankForChemical(infuse));
+        assertFalse(MekanismJeiHelper.usesRightTankForChemical(infuse));
+        assertEquals(0, MekanismJeiHelper.extraInputSlotCount(infuse));
+        assertEquals(0, MekanismJeiHelper.extraOutputSlotCount(infuse));
+
+        // PRC has Water in left tank -> chemical input overflows to extra input slot; chemical output takes right tank
+        assertFalse(MekanismJeiHelper.usesLeftTankForChemical(prc));
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(prc));
+        assertEquals(1, MekanismJeiHelper.extraInputSlotCount(prc));
+        assertEquals(0, MekanismJeiHelper.extraOutputSlotCount(prc));
+
+        // Chemical Infuser: 1st chemical input in left tank, 2nd in extra input slot; chemical output in right tank
+        LargeWorkstationRecipe chemInfuse = LargeWorkstationRecipes.getGroup(manager, regs, chemInfuseId).representative();
+        assertTrue(MekanismJeiHelper.usesLeftTankForChemical(chemInfuse));
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(chemInfuse));
+        assertEquals(1, MekanismJeiHelper.extraInputSlotCount(chemInfuse));
+        assertEquals(0, MekanismJeiHelper.extraOutputSlotCount(chemInfuse));
+
+        // Electrolytic Separator: fluid in left tank; 1st chemical output in right tank, 2nd in extra output slot
+        assertFalse(MekanismJeiHelper.usesLeftTankForChemical(sep));
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(sep));
+        assertEquals(0, MekanismJeiHelper.extraInputSlotCount(sep));
+        assertEquals(1, MekanismJeiHelper.extraOutputSlotCount(sep));
+
+        // Crushing has no chemical slots
+        LargeWorkstationRecipe crush = LargeWorkstationRecipes.getGroup(manager, regs, crushId).representative();
+        assertFalse(MekanismJeiHelper.hasChemicalSlot(crush));
+    }
+
+    @Test
+    void tieredWorkstationSpecsBlocksAndRecipesDecodeCleanly() throws IOException {
+        // Compact tier: 0.5x energy, 1/4 parallelism of ECO Large (64 / 4096 / 16384 / 65536), 1 card
+        assertEquals(0.5D, WorkstationTier.COMPACT.energyMultiplier());
+        assertEquals(64, WorkstationTier.COMPACT.baseParallelism());
+        assertEquals(4_096, WorkstationTier.COMPACT.tier2Parallelism());
+        assertEquals(16_384, WorkstationTier.COMPACT.tier6Parallelism());
+        assertEquals(65_536, WorkstationTier.COMPACT.tier9Parallelism());
+        assertEquals(1, WorkstationTier.COMPACT.moduleSlots());
+
+        // Mega tier: 2.0x energy, 2.1B max parallelism, 6 cards, 8 capacity cards x +3 rows = 270 slots
+        assertEquals(2.0D, WorkstationTier.MEGA.energyMultiplier());
+        assertEquals(Integer.MAX_VALUE, WorkstationTier.MEGA.tier9Parallelism());
+        assertEquals(6, WorkstationTier.MEGA.moduleSlots());
+        assertEquals(6, WorkstationTier.MEGA.basePatternRows());
+        assertEquals(8, WorkstationTier.MEGA.maxCapacityCards());
+        assertEquals(4, WorkstationTier.COMPACT.upgradeSlots());
+        assertEquals(8, WorkstationTier.MEGA.upgradeSlots());
+        assertEquals(3, WorkstationTier.MEGA.rowsPerCapacityCard());
+        assertEquals(270, WorkstationTier.MEGA.maxPatternSlots());
+
+        // All 11 blocks & block items are registered
+        for (var blockHolder : ModBlocks.allBlocks()) {
+            assertTrue(BuiltInRegistries.BLOCK.containsKey(blockHolder.getId()), "Missing block: " + blockHolder.getId());
+            assertTrue(BuiltInRegistries.ITEM.containsKey(blockHolder.getId()), "Missing block item: " + blockHolder.getId());
+        }
+
+        // MultiBlockDefinitions register cleanly for JEI / auto-build
+        ModMultiBlocks.registerDefinitions();
+        assertNotNull(ModMultiBlocks.forTier(WorkstationTier.COMPACT));
+        assertNotNull(ModMultiBlocks.forTier(WorkstationTier.MEGA));
+
+        // Verify all 5 Compact shaped crafting recipes decode cleanly against real registries
+        var ops = registries().createSerializationContext(JsonOps.INSTANCE);
+        for (String name : List.of(
+            "compact_workstation_casing.json",
+            "compact_workstation_controller.json",
+            "compact_workstation_interface.json",
+            "compact_workstation_input_hatch.json",
+            "compact_workstation_output_hatch.json"
+        )) {
+            String path = "/data/neoecoae_compat/recipe/compact/" + name;
+            try (var stream = CompatUnitTests.class.getResourceAsStream(path)) {
+                assertNotNull(stream, "Missing Compact recipe: " + path);
+                JsonObject json = JsonParser.parseString(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                var parsed = Recipe.CODEC.parse(ops, json);
+                assertTrue(parsed.result().isPresent(), "Failed to decode " + name + ": " + parsed.error());
+            }
+        }
+
+        // Verify TieredWorkstationStructure.toWorld matches NeoECOAE's MultiBlockRotation across all 4 facings
+        BlockPos controllerPos = new BlockPos(100, 64, -200);
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (int x = -1; x <= 3; x++) {
+                for (int y = 0; y <= 2; y++) {
+                    for (int z = 0; z <= 2; z++) {
+                        assertEquals(
+                            MultiBlockRotation.localToWorld(new BlockPos(x, y, z), controllerPos, facing, false),
+                            TieredWorkstationStructure.toWorld(controllerPos, facing, x, y, z),
+                            "Rotation mismatch for facing=" + facing + " local=(" + x + "," + y + "," + z + ")"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Verify all 6 Mega large-workstation recipes decode cleanly against real registries
+        for (String name : List.of(
+            "mega_workstation_casing.json",
+            "mega_workstation_core.json",
+            "mega_workstation_controller.json",
+            "mega_workstation_interface.json",
+            "mega_workstation_input_hatch.json",
+            "mega_workstation_output_hatch.json"
+        )) {
+            String path = "/data/neoecoae_compat/recipe/mega/" + name;
+            try (var stream = CompatUnitTests.class.getResourceAsStream(path)) {
+                assertNotNull(stream, "Missing Mega recipe: " + path);
+                JsonObject json = JsonParser.parseString(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                var parsed = LargeIntegratedWorkingStationRecipe.Serializer.CODEC.codec().parse(ops, json);
+                assertTrue(parsed.result().isPresent(), "Failed to decode " + name + ": " + parsed.error());
+            }
+        }
+    }
+
+    @Test
+    void allResourceJsonFilesAreValidJson() throws IOException {
+        Path resourcesDir = Files.isDirectory(Path.of("src/main/resources"))
+            ? Path.of("src/main/resources")
+            : Path.of("../../src/main/resources");
+        assertTrue(Files.isDirectory(resourcesDir), "Could not locate src/main/resources from " + Path.of("").toAbsolutePath());
+        try (Stream<Path> files = Files.walk(resourcesDir)) {
+            var jsonFiles = files.filter(p -> p.toString().endsWith(".json")).toList();
+            assertFalse(jsonFiles.isEmpty());
+            for (Path file : jsonFiles) {
+                String content = Files.readString(file);
+                assertDoesNotThrow(() -> JsonParser.parseString(content), "Invalid JSON: " + file);
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "neoecoae:large_integrated_working_station",
+  "inputItems": [
+    { "item": "neoecoae:large_integrated_working_station_output_hatch", "count": 2 },
+    { "item": "neoecoae_compat:mega_workstation_casing", "count": 2 },
+    { "item": "neoecoae:superconducting_processor", "count": 4 },
+    { "item": "neoecoae:black_tungsten_alloy_ingot", "count": 16 }
+  ],
+  "itemOutput": { "id": "neoecoae_compat:mega_workstation_output_hatch", "count": 1 },
+  "energy": 4096000
+}

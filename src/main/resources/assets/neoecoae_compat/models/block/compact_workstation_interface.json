@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": { "top": "neoecoae_compat:block/compact_casing", "side": "neoecoae_compat:block/compact_casing", "front": "neoecoae_compat:block/compact_interface" }
+}
