@@ -7,7 +7,8 @@
   "mixins": [
     "PatternProviderLogicInvoker",
     "SmartCoolingInputHatchMixin",
-    "SmartCoolingModuleUIMixin"
+    "SmartCoolingModuleUIMixin",
+    "ECOExternalProviderBlockingMixin"
   ],
   "client": [
     "LargeWorkstationRecipeDisplayMixin",

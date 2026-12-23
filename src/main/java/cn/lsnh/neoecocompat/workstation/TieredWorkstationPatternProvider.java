@@ -73,6 +73,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
                 }
             });
         }
+        disableSmartDoubling();
     }
 
     public WorkstationTier getTier() { return tier; }
@@ -129,12 +130,14 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     @Override
     public void onChangeInventory(AppEngInternalInventory inv, int slot) {
         host.saveChanges();
+        disableSmartDoubling();
         dirty = true;
         ICraftingProvider.requestUpdate(host.getMainNode());
     }
 
     @Override
     public void updatePatterns() {
+        disableSmartDoubling();
         dirty = true;
         ICraftingProvider.requestUpdate(host.getMainNode());
     }
@@ -143,7 +146,21 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     public void readFromNBT(CompoundTag tag, HolderLookup.Provider registries) {
         super.readFromNBT(tag, registries);
         capacityUpgrades.readFromNBT(tag, "tieredCapacityUpgrades", registries);
+        disableSmartDoubling();
         dirty = true;
+    }
+
+    private void disableSmartDoubling() {
+        var manager = getConfigManager();
+        for (var setting : manager.getSettings()) {
+            if ("smart_doubling".equals(setting.getName())) {
+                @SuppressWarnings("unchecked")
+                var toggle = (appeng.api.config.Setting<appeng.api.config.YesNo>) setting;
+                if (manager.getSetting(toggle) != appeng.api.config.YesNo.NO) {
+                    manager.putSetting(toggle, appeng.api.config.YesNo.NO);
+                }
+            }
+        }
     }
 
     @Override

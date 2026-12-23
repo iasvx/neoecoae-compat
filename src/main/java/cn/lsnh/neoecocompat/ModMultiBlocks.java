@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -50,19 +51,31 @@ public final class ModMultiBlocks {
         return tier == WorkstationTier.COMPACT ? compactDefinition : megaDefinition;
     }
 
-    private static ECOMultiblockRequirement coolingOptionalRequirement(BlockState defaultCasing) {
+    private static List<BlockState> smartCoolingAlternatives() {
         Block smartCooling = BuiltInRegistries.BLOCK.getOptional(ECO_SMART_COOLING_ID).orElse(null);
-        if (smartCooling == null) {
-            return ECOMultiblockRequirement.of(defaultCasing);
-        }
+        if (smartCooling == null) return List.of();
         BlockState smartDefault = smartCooling.defaultBlockState();
         if (smartDefault.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
-            List<BlockState> alts = BlockStateProperties.HORIZONTAL_FACING.getPossibleValues().stream()
+            return BlockStateProperties.HORIZONTAL_FACING.getPossibleValues().stream()
                 .map(dir -> smartDefault.setValue(BlockStateProperties.HORIZONTAL_FACING, dir))
                 .toList();
-            return new ECOMultiblockRequirement(defaultCasing, alts);
         }
-        return new ECOMultiblockRequirement(defaultCasing, List.of(smartDefault));
+        return List.of(smartDefault);
+    }
+
+    private static ECOMultiblockRequirement coolingOptionalRequirement(BlockState defaultCasing) {
+        List<BlockState> alts = smartCoolingAlternatives();
+        return alts.isEmpty() ? ECOMultiblockRequirement.of(defaultCasing)
+            : new ECOMultiblockRequirement(defaultCasing, alts);
+    }
+
+    private static ECOMultiblockRequirement megaUpperBusSlotRequirement(BlockState defaultCasing, BlockState megaInterface) {
+        List<BlockState> alts = new ArrayList<>();
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            alts.add(megaInterface.setValue(TieredWorkstationInterfaceBlock.FACING, dir));
+        }
+        alts.addAll(smartCoolingAlternatives());
+        return new ECOMultiblockRequirement(defaultCasing, List.copyOf(alts));
     }
 
     /** Compact 2x2x2: controller at canonical anchor (1, 1, 0), footprint x=[0..1], y=[0..1], z=[0..1]. */
@@ -90,7 +103,11 @@ public final class ModMultiBlocks {
             .create(def -> {});
     }
 
-    /** Mega 5x3x3: controller at canonical anchor (1, 1, 0), footprint x=[-1..3], y=[0..2], z=[0..2]. */
+    /**
+     * Mega 5x3x3: elevated controller at top front center (1, 2, 0), footprint x=[-1..3], y=[0..2], z=[0..2].
+     * Back face supports Pattern Bus #1 at (1, 0, 2), optional Pattern Bus #2 directly above at (1, 1, 2),
+     * and optional ECO Smart Cooling Module at (2, 1, 2) (above Input Hatch) or (1, 1, 2).
+     */
     private static MultiBlockDefinition buildMega() {
         BlockState casing = ModBlocks.MEGA_CASING.get().defaultBlockState();
         BlockState core = ModBlocks.MEGA_CORE.get().defaultBlockState();
@@ -103,7 +120,7 @@ public final class ModMultiBlocks {
 
         var builder = MultiBlockDefinition.builder(ModBlocks.MEGA_CONTROLLER);
 
-        // Layer y = 0: full 5x3 base of casings, with Output / Interface / Input centered at the back (z = 2)
+        // Layer y = 0: full 5x3 base of casings, with Output / Pattern Bus #1 / Input centered at back (z = 2)
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
                 BlockPos p = new BlockPos(x, 0, z);
@@ -114,10 +131,11 @@ public final class ModMultiBlocks {
             }
         }
 
-        // Layer y = 1: front [casing, core, controller, core, casing], mid [5x core], back [casing, casing, casing/smartCooling, casing, casing]
+        // Layer y = 1: front [casing, core, core, core, casing], mid [5x core],
+        // back [casing, casing, casing/PatternBus#2/smartCooling, casing/smartCooling, casing]
         builder.setBlock(new BlockPos(-1, 1, 0), casing);
         builder.setBlock(new BlockPos(0, 1, 0), core);
-        builder.setBlock(new BlockPos(1, 1, 0), controller);
+        builder.setBlock(new BlockPos(1, 1, 0), core);
         builder.setBlock(new BlockPos(2, 1, 0), core);
         builder.setBlock(new BlockPos(3, 1, 0), casing);
         for (int x = -1; x <= 3; x++) {
@@ -125,15 +143,16 @@ public final class ModMultiBlocks {
         }
         builder.setBlock(new BlockPos(-1, 1, 2), casing);
         builder.setBlock(new BlockPos(0, 1, 2), casing);
-        builder.setRequirement(new BlockPos(1, 1, 2), coolingOptionalRequirement(casing));
-        builder.setBlock(new BlockPos(2, 1, 2), casing);
+        builder.setRequirement(new BlockPos(1, 1, 2), megaUpperBusSlotRequirement(casing, iface));
+        builder.setRequirement(new BlockPos(2, 1, 2), coolingOptionalRequirement(casing));
         builder.setBlock(new BlockPos(3, 1, 2), casing);
 
-        // Layer y = 2: casing perimeter (corners act as FE/ME power ports), 3x core in center row (z = 1, x = 0..2)
+        // Layer y = 2: elevated Controller at front center (1, 2, 0), 3x core in center row (z = 1, x = 0..2), casing perimeter
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
                 BlockPos p = new BlockPos(x, 2, z);
-                if (z == 1 && x >= 0 && x <= 2) builder.setBlock(p, core);
+                if (z == 0 && x == 1) builder.setBlock(p, controller);
+                else if (z == 1 && x >= 0 && x <= 2) builder.setBlock(p, core);
                 else builder.setBlock(p, casing);
             }
         }

@@ -37,8 +37,9 @@ import java.util.Map;
 /**
  * Seamless 16-state Connected Texture (CTM) BakedModel for ALL formed Compact & Mega workstation
  * blocks AND ECO's Smart Cooling Module when embedded inside a Compact or Mega workstation.
- * Uses world-canonical vertex UV projection so rotated blocks (Controllers / Pattern Buses)
- * align pixel-for-pixel with casings on UP/DOWN and all 4 side faces.
+ *
+ * Also applies companion front-panel louver overlays to the left half of Compact's 2x2 front face
+ * (adjacent to Controller and Pattern Bus) so the 2x2 cube reads as one balanced, complete machine.
  */
 public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<BakedModel> {
     public enum HullSet {
@@ -76,10 +77,15 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         boolean hasOverlay() { return primaryOverlay != null; }
     }
 
+    private static final ResourceLocation COMPACT_FRONT_UPPER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_upper");
+    private static final ResourceLocation COMPACT_FRONT_LOWER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_lower");
+
     private static final ChunkRenderTypeSet CUTOUT = ChunkRenderTypeSet.of(RenderType.cutout());
     private static final ModelProperty<int[]> FACE_MASKS = new ModelProperty<>();
     private static final ModelProperty<Integer> EXPOSED_HORIZONTAL_MASK = new ModelProperty<>();
     private static final ModelProperty<HullSet> RESOLVED_HULL = new ModelProperty<>();
+    /** Per-face companion overlay for Compact Casing: 0=none, 1=upper front grille, 2=lower front grille. */
+    private static final ModelProperty<int[]> COMPACT_COMPANION_OVERLAY = new ModelProperty<>();
 
     @Nullable
     private final HullSet fixedHull;
@@ -87,6 +93,8 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
     private final Map<HullSet, TextureAtlasSprite[]> cachedHullSprites = new EnumMap<>(HullSet.class);
     private volatile TextureAtlasSprite cachedPrimaryOverlay;
     private volatile TextureAtlasSprite cachedWorkingOverlay;
+    private volatile TextureAtlasSprite cachedCompactUpper;
+    private volatile TextureAtlasSprite cachedCompactLower;
 
     public ConnectedWorkstationBakedModel(BakedModel original, @Nullable HullSet fixedHull, Role role) {
         super(original);
@@ -113,7 +121,6 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         event.getModels().replaceAll((id, model) -> {
             if (model instanceof ConnectedWorkstationBakedModel) return model;
             ResourceLocation loc = id.id();
-            // Wrap ECO's Smart Cooling Module for ALL variants (detects Compact/Mega dynamically via neighbors)
             if (loc.equals(ecoSmartCooling) && !"inventory".equals(id.variant())) {
                 return new ConnectedWorkstationBakedModel(model, null, Role.SMART_COOLING);
             }
@@ -164,10 +171,30 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return cachedPrimaryOverlay;
     }
 
+    private TextureAtlasSprite compactCompanionSprite(int type) {
+        if (type == 1) {
+            if (cachedCompactUpper == null) {
+                cachedCompactUpper = Minecraft.getInstance()
+                    .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(COMPACT_FRONT_UPPER_ID);
+            }
+            return cachedCompactUpper;
+        }
+        if (cachedCompactLower == null) {
+            cachedCompactLower = Minecraft.getInstance()
+                .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                .apply(COMPACT_FRONT_LOWER_ID);
+        }
+        return cachedCompactLower;
+    }
+
     @Override
     public ChunkRenderTypeSet getRenderTypes(BlockState state, RandomSource rand, ModelData data) {
         if (role == Role.SMART_COOLING) {
             return data.has(RESOLVED_HULL) ? CUTOUT : originalModel.getRenderTypes(state, rand, data);
+        }
+        if (role == Role.CASING_OR_CORE && fixedHull == HullSet.COMPACT) {
+            return CUTOUT;
         }
         return role.hasOverlay() ? CUTOUT : originalModel.getRenderTypes(state, rand, data);
     }
@@ -179,7 +206,7 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         if (role == Role.SMART_COOLING) {
             activeHull = detectSmartCoolingHull(level, pos);
             if (activeHull == null) {
-                return base; // Standalone or vanilla ECO workstation -> keep vanilla model untouched
+                return base;
             }
         } else if (!isStateFormed(state) || activeHull == null) {
             return base;
@@ -197,11 +224,54 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
                 }
             }
         }
-        return base.derive()
+
+        int[] companion = null;
+        if (role == Role.CASING_OR_CORE && activeHull == HullSet.COMPACT) {
+            companion = detectCompactCompanionFaces(level, pos);
+        }
+
+        ModelData.Builder builder = base.derive()
             .with(RESOLVED_HULL, activeHull)
             .with(FACE_MASKS, masks)
-            .with(EXPOSED_HORIZONTAL_MASK, exposedMask)
-            .build();
+            .with(EXPOSED_HORIZONTAL_MASK, exposedMask);
+        if (companion != null) {
+            builder.with(COMPACT_COMPANION_OVERLAY, companion);
+        }
+        return builder.build();
+    }
+
+    /**
+     * Detects when a formed Compact Casing sits horizontally beside the Compact Controller or
+     * Compact Pattern Bus on the front face, assigning matching intake/bus companion grilles so
+     * the 2x2 front face forms one cohesive, symmetrical industrial faceplate.
+     */
+    @Nullable
+    private static int[] detectCompactCompanionFaces(BlockAndTintGetter level, BlockPos pos) {
+        int[] result = null;
+        for (Direction face : Direction.Plane.HORIZONTAL) {
+            if (connects(level, pos.relative(face), HullSet.COMPACT)) continue;
+            int found = 0;
+            for (Direction side : new Direction[]{face.getClockWise(), face.getCounterClockWise()}) {
+                BlockState adj = level.getBlockState(pos.relative(side));
+                if (adj.is(ModBlocks.COMPACT_CONTROLLER.get())
+                    && adj.getOptionalValue(TieredWorkstationBlock.FORMED).orElse(false)
+                    && adj.getOptionalValue(TieredWorkstationBlock.FACING).orElse(null) == face) {
+                    found = 1;
+                    break;
+                }
+                if (adj.is(ModBlocks.COMPACT_INTERFACE.get())
+                    && adj.getOptionalValue(TieredWorkstationInterfaceBlock.FORMED).orElse(false)
+                    && adj.getOptionalValue(TieredWorkstationInterfaceBlock.FACING).orElse(null) == face) {
+                    found = 2;
+                    break;
+                }
+            }
+            if (found != 0) {
+                if (result == null) result = new int[6];
+                result[face.ordinal()] = found;
+            }
+        }
+        return result;
     }
 
     @Nullable
@@ -241,6 +311,7 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         boolean working = state != null && state.getOptionalValue(TieredWorkstationBlock.WORKING).orElse(false);
         Integer exposedMaskObj = extraData.get(EXPOSED_HORIZONTAL_MASK);
         int exposedMask = exposedMaskObj == null ? 0 : exposedMaskObj;
+        int[] companion = extraData.get(COMPACT_COMPANION_OVERLAY);
 
         List<BakedQuad> result = new ArrayList<>(baseQuads.size() + 2);
         for (BakedQuad quad : baseQuads) {
@@ -261,6 +332,14 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
                 TextureAtlasSprite ov = overlaySprite(working);
                 if (ov != null) {
                     result.add(projectWorldCanonicalSprite(quad, face, ov, 0.002f));
+                }
+            } else if (companion != null) {
+                int compType = companion[face.ordinal()];
+                if (compType > 0) {
+                    TextureAtlasSprite ov = compactCompanionSprite(compType);
+                    if (ov != null) {
+                        result.add(projectWorldCanonicalSprite(quad, face, ov, 0.002f));
+                    }
                 }
             }
         }
@@ -297,10 +376,6 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return false;
     }
 
-    /**
-     * Projects UVs directly from each vertex's world-aligned block coordinates (x, y, z in [0, 1]),
-     * eliminating BlockState Y-rotation UV mismatch on UP/DOWN faces of Controllers & Pattern Buses!
-     */
     private static BakedQuad projectWorldCanonicalSprite(
         BakedQuad quad,
         Direction face,

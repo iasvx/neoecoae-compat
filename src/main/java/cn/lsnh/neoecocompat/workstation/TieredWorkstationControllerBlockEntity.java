@@ -31,8 +31,13 @@ import cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationThermal;
 import cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationThermalDifficulty;
 import cn.dancingsnow.neoecoae.config.NEConfig;
 import cn.dancingsnow.neoecoae.integration.appflux.WorkstationFluxEnergy;
+import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlanContext;
 import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlacementPlan;
 import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlacementService;
+import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockRotation;
+import cn.dancingsnow.neoecoae.multiblock.placement.PlannedBlock;
+import cn.dancingsnow.neoecoae.multiblock.placement.RequiredItem;
+import cn.dancingsnow.neoecoae.multiblock.placement.WorldPlannedBlock;
 import cn.dancingsnow.neoecoae.recipe.CoolingRecipe;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipe;
@@ -51,10 +56,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -102,10 +109,16 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     private boolean working;
     private Set<BlockPos> memberPositions = Set.of();
     private Set<BlockPos> powerPortPositions = Set.of();
-    @Nullable private BlockPos interfacePos;
+    private List<BlockPos> interfacePositions = List.of();
     @Nullable private BlockPos inputHatchPos;
     @Nullable private BlockPos outputHatchPos;
     @Nullable private BlockPos smartCoolingPos;
+
+    // Coolant recipe cache & network sync throttle
+    @Nullable private RecipeManager cachedCoolantRecipeManager;
+    @Nullable private Fluid cachedCoolantFluid;
+    @Nullable private CoolingRecipe cachedCoolantRecipe;
+    private long lastCoolantSyncTick = Long.MIN_VALUE;
 
     // Settings & thermal state
     private boolean overclocked;
@@ -223,10 +236,21 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         return level.getBlockEntity(outputHatchPos) instanceof TieredWorkstationOutputHatchBlockEntity h ? h : null;
     }
 
+    public List<TieredWorkstationInterfaceBlockEntity> getInterfaceEntities() {
+        if (!formed || interfacePositions.isEmpty() || level == null) return List.of();
+        List<TieredWorkstationInterfaceBlockEntity> result = new ArrayList<>(interfacePositions.size());
+        for (BlockPos pos : interfacePositions) {
+            if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof TieredWorkstationInterfaceBlockEntity i) {
+                result.add(i);
+            }
+        }
+        return result;
+    }
+
     @Nullable
     public TieredWorkstationInterfaceBlockEntity getInterfaceEntity() {
-        if (!formed || interfacePos == null || level == null || !level.hasChunkAt(interfacePos)) return null;
-        return level.getBlockEntity(interfacePos) instanceof TieredWorkstationInterfaceBlockEntity i ? i : null;
+        var list = getInterfaceEntities();
+        return list.isEmpty() ? null : list.getFirst();
     }
 
     @Nullable
@@ -308,7 +332,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         this.formed = true;
         this.memberPositions = result.allMembers();
         this.powerPortPositions = result.powerPorts();
-        this.interfacePos = result.interfacePos();
+        this.interfacePositions = result.interfacePositions();
         this.inputHatchPos = result.inputHatchPos();
         this.outputHatchPos = result.outputHatchPos();
         this.smartCoolingPos = result.smartCoolingPos();
@@ -357,7 +381,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         this.working = false;
         this.memberPositions = Set.of();
         this.powerPortPositions = Set.of();
-        this.interfacePos = null;
+        this.interfacePositions = List.of();
         this.inputHatchPos = null;
         this.outputHatchPos = null;
         this.smartCoolingPos = null;
@@ -396,8 +420,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
 
     public boolean autoBuild(ServerPlayer player) {
         if (!(level instanceof ServerLevel serverLevel) || formed) return false;
-        MultiBlockPlacementPlan plan = MultiBlockPlacementService.preview(
-            serverLevel, worldPosition, getBlockState(), ModMultiBlocks.forTier(tier), 0, false);
+        MultiBlockPlacementPlan plan = buildPlacementPlan(serverLevel);
         if (!plan.getConflictPositions().isEmpty()) {
             player.displayClientMessage(Component.translatable("gui.neoecoae_compat.workstation.build_conflict"), true);
             return false;
@@ -412,6 +435,63 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             player.displayClientMessage(Component.translatable("gui.neoecoae_compat.workstation.build_success"), true);
         }
         return ok;
+    }
+
+    private MultiBlockPlacementPlan buildPlacementPlan(ServerLevel serverLevel) {
+        if (tier == WorkstationTier.COMPACT) {
+            return MultiBlockPlacementService.preview(
+                serverLevel, worldPosition, getBlockState(), ModMultiBlocks.forTier(tier), 0, false);
+        }
+        Direction facing = getBlockState().hasProperty(TieredWorkstationBlock.FACING)
+            ? getBlockState().getValue(TieredWorkstationBlock.FACING)
+            : Direction.NORTH;
+        BlockPos anchor = TieredWorkstationStructure.controllerAnchor(tier);
+        MultiBlockPlanContext context = new MultiBlockPlanContext(0);
+        ModMultiBlocks.forTier(tier).createLevel(context);
+
+        List<WorldPlannedBlock> allBlocks = new ArrayList<>();
+        List<WorldPlannedBlock> missingBlocks = new ArrayList<>();
+        List<BlockPos> conflictPositions = new ArrayList<>();
+        List<RequiredItem> requiredItems = new ArrayList<>();
+        int reused = 0;
+
+        for (PlannedBlock planned : context.getPlannedBlocks()) {
+            BlockPos rel = planned.relativePos();
+            if (rel.equals(anchor)) continue;
+            BlockPos worldPos = TieredWorkstationStructure.toWorld(
+                worldPosition, facing, rel.getX(), rel.getY(), rel.getZ(), tier);
+            BlockState targetState = MultiBlockRotation.rotateState(planned.targetState(), facing, false);
+            WorldPlannedBlock worldBlock = new WorldPlannedBlock(
+                worldPos,
+                targetState,
+                planned.requiredItem().copy(),
+                planned.requirement().transform(s -> MultiBlockRotation.rotateState(s, facing, false))
+            );
+            allBlocks.add(worldBlock);
+            BlockState existing = serverLevel.getBlockState(worldPos);
+            if (MultiBlockPlacementService.acceptsExisting(serverLevel, worldBlock, existing)) {
+                reused++;
+                continue;
+            }
+            if (existing.isAir() || existing.canBeReplaced()) {
+                missingBlocks.add(worldBlock);
+                mergeRequiredItem(requiredItems, worldBlock.requiredItem());
+            } else {
+                conflictPositions.add(worldPos);
+            }
+        }
+        return new MultiBlockPlacementPlan(allBlocks, missingBlocks, conflictPositions, requiredItems, reused);
+    }
+
+    private static void mergeRequiredItem(List<RequiredItem> requiredItems, ItemStack toAdd) {
+        for (int i = 0; i < requiredItems.size(); i++) {
+            RequiredItem existing = requiredItems.get(i);
+            if (ItemStack.isSameItemSameComponents(existing.stack(), toAdd)) {
+                requiredItems.set(i, existing.grow(toAdd.getCount()));
+                return;
+            }
+        }
+        requiredItems.add(new RequiredItem(toAdd, toAdd.getCount()));
     }
 
     public EnumSet<Direction> getInternalConnections(BlockPos memberPos) {
@@ -693,7 +773,10 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         batch.unlockStack = pattern.getPrimaryOutput();
         if (inputHolders != null) {
             for (KeyCounter holder : inputHolders) {
-                if (holder != null) batch.ownedInputs.addAll(holder);
+                if (holder != null) {
+                    batch.ownedInputs.addAll(holder);
+                    holder.clear();
+                }
             }
         }
         batch.awaitingModule = awaitingModule;
@@ -789,10 +872,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             PendingBatch batch = it.next();
             if (!batch.id.equals(batchId) || batch.processed) continue;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
-                var iface = getInterfaceEntity();
-                if (iface != null) {
-                    iface.getWorkstationProvider().onPatternAborted(batch.unlockStack);
-                }
+                notifyPatternAborted(batch.unlockStack);
                 it.remove();
                 setChanged();
                 markForUpdate();
@@ -811,15 +891,26 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             PendingBatch batch = it.next();
             if (batch.processed) continue;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
-                var iface = getInterfaceEntity();
-                if (iface != null) {
-                    iface.getWorkstationProvider().onPatternAborted(batch.unlockStack);
-                }
+                notifyPatternAborted(batch.unlockStack);
                 it.remove();
             }
         }
         setChanged();
         markForUpdate();
+    }
+
+    private void notifyPatternResult(@Nullable GenericStack result) {
+        if (result == null) return;
+        for (var iface : getInterfaceEntities()) {
+            iface.getWorkstationProvider().onPatternResult(result);
+        }
+    }
+
+    private void notifyPatternAborted(@Nullable GenericStack expectedResult) {
+        if (expectedResult == null) return;
+        for (var iface : getInterfaceEntities()) {
+            iface.getWorkstationProvider().onPatternAborted(expectedResult);
+        }
     }
 
     // ---- Ticking: Thermal, Processing & Delivery ----
@@ -861,8 +952,8 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         MEStorage storage = grid.getStorageService().getInventory();
         IActionSource source = IActionSource.ofMachine(this);
 
-        // Process up to 8 batches per tick for blazing throughput on queued tasks
-        int budget = 8;
+        // Process up to 64 batches per tick for blazing throughput on queued tasks
+        int budget = 64;
         lastPauseReason = 0;
 
         while (budget-- > 0 && !pendingBatches.isEmpty()) {
@@ -872,10 +963,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (batch.processed) {
                 if (deliverCounterToStorage(batch.pendingOutputs, storage, source)) {
                     pendingBatches.removeFirst();
-                    var iface = getInterfaceEntity();
-                    if (iface != null) {
-                        iface.getWorkstationProvider().onPatternResult(batch.unlockStack);
-                    }
+                    notifyPatternResult(batch.unlockStack);
                     setChanged();
                     continue;
                 } else {
@@ -959,10 +1047,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             // Immediately attempt output delivery in the same tick
             if (deliverCounterToStorage(batch.pendingOutputs, storage, source)) {
                 pendingBatches.removeFirst();
-                var iface = getInterfaceEntity();
-                if (iface != null) {
-                    iface.getWorkstationProvider().onPatternResult(batch.unlockStack);
-                }
+                notifyPatternResult(batch.unlockStack);
                 setChanged();
             } else {
                 lastPauseReason = 5;
@@ -1267,14 +1352,29 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     @Nullable
     private CoolingRecipe findCoolantRecipe() {
         FluidTank tank = getActiveCoolantTank();
-        if (level == null || tank == null || tank.isEmpty()) return null;
+        if (level == null || tank == null || tank.isEmpty()) {
+            cachedCoolantFluid = null;
+            cachedCoolantRecipe = null;
+            return null;
+        }
         FluidStack fluid = tank.getFluid();
-        for (RecipeHolder<CoolingRecipe> holder : level.getRecipeManager().getAllRecipesFor(NERecipeTypes.COOLING.get())) {
+        RecipeManager manager = level.getRecipeManager();
+        if (manager == cachedCoolantRecipeManager && fluid.getFluid() == cachedCoolantFluid && fluid.isComponentsPatchEmpty()) {
+            return cachedCoolantRecipe;
+        }
+        CoolingRecipe found = null;
+        for (RecipeHolder<CoolingRecipe> holder : manager.getAllRecipesFor(NERecipeTypes.COOLING.get())) {
             if (holder.value().input().ingredient().test(fluid)) {
-                return holder.value();
+                found = holder.value();
+                break;
             }
         }
-        return null;
+        if (fluid.isComponentsPatchEmpty()) {
+            cachedCoolantRecipeManager = manager;
+            cachedCoolantFluid = fluid.getFluid();
+            cachedCoolantRecipe = found;
+        }
+        return found;
     }
 
     private boolean consumeCoolant(CoolingRecipe recipe, int mb) {
@@ -1343,12 +1443,20 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         };
     }
     @Override public void onCompatCoolantChanged() {
+        cachedCoolantFluid = null;
+        cachedCoolantRecipe = null;
         wakeGrid();
-        markForUpdate();
+        if (level != null) {
+            long tick = level.getGameTime();
+            if (tick - lastCoolantSyncTick >= 10L) {
+                lastCoolantSyncTick = tick;
+                markForUpdate();
+            }
+        }
     }
 
     private void wakeGrid() {
-        getMainNode().ifPresent((grid, node) -> grid.getTickManager().wakeDevice(node));
+        getMainNode().ifPresent((grid, node) -> grid.getTickManager().alertDevice(node));
     }
 
     // ---- Counter & NBT Persistence Helpers ----

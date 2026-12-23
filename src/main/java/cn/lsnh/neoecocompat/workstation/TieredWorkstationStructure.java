@@ -20,44 +20,58 @@ import java.util.Set;
 /**
  * Validates and manages Compact (2x2x2) and Mega (5x3x3) multiblock topologies.
  *
- * Canonical local space uses controller at (1, 1, 0) facing NORTH:
- *   +x = EAST (controller's left when viewed from front = front.getClockWise() for NORTH? Wait:
- *        MultiBlockRotation maps canonical NORTH facing -> controller facing:
- *        dx = localX - 1 (for NORTH, east = +X = front.getClockWise()!),
- *        dy = localY - 1,
- *        dz = localZ     (for NORTH, south = +Z = front.getOpposite() = back!)).
+ * Canonical local space (facing NORTH, +X = right = front.getClockWise(), +Z = back = front.getOpposite()):
+ * - Compact (2x2x2): controller anchor at (1, 1, 0), footprint x=[0..1], y=[0..1], z=[0..1].
+ * - Mega    (5x3x3): controller anchor at (1, 2, 0) (top front center), footprint x=[-1..3], y=[0..2], z=[0..2].
+ *   Mega supports a required Pattern Bus at (1, 0, 2) AND an optional 2nd Pattern Bus directly above it at (1, 1, 2),
+ *   plus an optional ECO Smart Cooling Module at (2, 1, 2) (above Input Hatch) or (1, 1, 2) if no 2nd bus is placed.
  */
 public final class TieredWorkstationStructure {
     public record ValidationResult(
         boolean valid,
         Set<BlockPos> allMembers,
         Set<BlockPos> powerPorts,
-        @Nullable BlockPos interfacePos,
+        List<BlockPos> interfacePositions,
         @Nullable BlockPos inputHatchPos,
         @Nullable BlockPos outputHatchPos,
         @Nullable BlockPos smartCoolingPos
     ) {
         public static final ValidationResult INVALID =
-            new ValidationResult(false, Set.of(), Set.of(), null, null, null, null);
+            new ValidationResult(false, Set.of(), Set.of(), List.of(), null, null, null);
     }
 
     private TieredWorkstationStructure() {}
 
+    public static BlockPos controllerAnchor(WorkstationTier tier) {
+        return tier == WorkstationTier.MEGA ? new BlockPos(1, 2, 0) : new BlockPos(1, 1, 0);
+    }
+
     /**
-     * Transforms canonical local coordinates (where controller is at (1,1,0) facing NORTH,
-     * +X is EAST/right-of-north = front.getClockWise(), +Z is SOUTH = front.getOpposite())
-     * into world coordinates matching NeoECOAE's MultiBlockRotation convention.
+     * Transforms canonical local coordinates into world coordinates for the given tier's controller anchor.
      */
-    public static BlockPos toWorld(BlockPos controllerPos, Direction front, int localX, int localY, int localZ) {
-        int dx = localX - 1;
-        int dy = localY - 1;
-        int dz = localZ;
+    public static BlockPos toWorld(
+        BlockPos controllerPos,
+        Direction front,
+        int localX,
+        int localY,
+        int localZ,
+        WorkstationTier tier
+    ) {
+        BlockPos anchor = controllerAnchor(tier);
+        int dx = localX - anchor.getX();
+        int dy = localY - anchor.getY();
+        int dz = localZ - anchor.getZ();
         Direction right = front.getClockWise();
         Direction back = front.getOpposite();
         return controllerPos
             .relative(right, dx)
             .above(dy)
             .relative(back, dz);
+    }
+
+    /** Convenience overload using Compact / default (1, 1, 0) anchor. */
+    public static BlockPos toWorld(BlockPos controllerPos, Direction front, int localX, int localY, int localZ) {
+        return toWorld(controllerPos, front, localX, localY, localZ, WorkstationTier.COMPACT);
     }
 
     public static ValidationResult validate(Level level, BlockPos controllerPos, Direction front, WorkstationTier tier) {
@@ -77,10 +91,10 @@ public final class TieredWorkstationStructure {
         members.add(controllerPos);
 
         // Lower layer y=0
-        BlockPos p000 = toWorld(controllerPos, front, 0, 0, 0);
-        BlockPos p100 = toWorld(controllerPos, front, 1, 0, 0);
-        BlockPos p001 = toWorld(controllerPos, front, 0, 0, 1);
-        BlockPos p101 = toWorld(controllerPos, front, 1, 0, 1);
+        BlockPos p000 = toWorld(controllerPos, front, 0, 0, 0, WorkstationTier.COMPACT);
+        BlockPos p100 = toWorld(controllerPos, front, 1, 0, 0, WorkstationTier.COMPACT);
+        BlockPos p001 = toWorld(controllerPos, front, 0, 0, 1, WorkstationTier.COMPACT);
+        BlockPos p101 = toWorld(controllerPos, front, 1, 0, 1, WorkstationTier.COMPACT);
         if (!isBlock(level, p000, casing) || !isBlock(level, p100, iface)
             || !isBlock(level, p001, outHatch) || !isBlock(level, p101, inHatch)) {
             return ValidationResult.INVALID;
@@ -91,9 +105,9 @@ public final class TieredWorkstationStructure {
         members.add(p101);
 
         // Upper layer y=1
-        BlockPos p010 = toWorld(controllerPos, front, 0, 1, 0);
-        BlockPos p011 = toWorld(controllerPos, front, 0, 1, 1);
-        BlockPos p111 = toWorld(controllerPos, front, 1, 1, 1);
+        BlockPos p010 = toWorld(controllerPos, front, 0, 1, 0, WorkstationTier.COMPACT);
+        BlockPos p011 = toWorld(controllerPos, front, 0, 1, 1, WorkstationTier.COMPACT);
+        BlockPos p111 = toWorld(controllerPos, front, 1, 1, 1, WorkstationTier.COMPACT);
         if (!isBlock(level, p010, casing) || !isBlock(level, p011, casing)) {
             return ValidationResult.INVALID;
         }
@@ -117,7 +131,7 @@ public final class TieredWorkstationStructure {
         }
 
         return new ValidationResult(true, Set.copyOf(members), Set.copyOf(powerPorts),
-            p100, p101, p001, smartCoolingPos);
+            List.of(p100), p101, p001, smartCoolingPos);
     }
 
     private static ValidationResult validateMega(Level level, BlockPos controllerPos, Direction front) {
@@ -129,23 +143,23 @@ public final class TieredWorkstationStructure {
 
         Set<BlockPos> members = new HashSet<>();
         Set<BlockPos> powerPorts = new HashSet<>();
+        List<BlockPos> interfaces = new ArrayList<>(2);
         members.add(controllerPos);
 
-        BlockPos ifacePos = null;
         BlockPos inHatchPos = null;
         BlockPos outHatchPos = null;
         BlockPos smartCoolingPos = null;
 
-        // Layer y = 0
+        // Layer y = 0 (bottom, dy = -2 from elevated controller)
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
-                BlockPos pos = toWorld(controllerPos, front, x, 0, z);
+                BlockPos pos = toWorld(controllerPos, front, x, 0, z, WorkstationTier.MEGA);
                 if (z == 2 && x == 0) {
                     if (!isBlock(level, pos, outHatch)) return ValidationResult.INVALID;
                     outHatchPos = pos;
                 } else if (z == 2 && x == 1) {
                     if (!isBlock(level, pos, iface)) return ValidationResult.INVALID;
-                    ifacePos = pos;
+                    interfaces.add(pos);
                 } else if (z == 2 && x == 2) {
                     if (!isBlock(level, pos, inHatch)) return ValidationResult.INVALID;
                     inHatchPos = pos;
@@ -156,19 +170,31 @@ public final class TieredWorkstationStructure {
             }
         }
 
-        // Layer y = 1
+        // Layer y = 1 (middle, dy = -1 from elevated controller)
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
-                if (x == 1 && z == 0) continue; // controller itself
-                BlockPos pos = toWorld(controllerPos, front, x, 1, z);
+                BlockPos pos = toWorld(controllerPos, front, x, 1, z, WorkstationTier.MEGA);
                 if (z == 0) {
-                    Block expected = (x == 0 || x == 2) ? core : casing;
+                    // Front middle row: [Casing, Core, Core, Core, Casing] directly beneath elevated Controller!
+                    Block expected = (x >= 0 && x <= 2) ? core : casing;
                     if (!isBlock(level, pos, expected)) return ValidationResult.INVALID;
                 } else if (z == 1) {
                     if (!isBlock(level, pos, core)) return ValidationResult.INVALID;
                 } else {
                     if (x == 1) {
+                        // Directly above Pattern Bus #1: allows optional 2nd Pattern Bus, Smart Cooling, or Casing!
+                        if (isBlock(level, pos, iface)) {
+                            interfaces.add(pos);
+                        } else if (isSmartCooling(level, pos)) {
+                            if (smartCoolingPos != null) return ValidationResult.INVALID;
+                            smartCoolingPos = pos;
+                        } else if (!isBlock(level, pos, casing)) {
+                            return ValidationResult.INVALID;
+                        }
+                    } else if (x == 2) {
+                        // Directly above Input Hatch: allows optional Smart Cooling or Casing!
                         if (isSmartCooling(level, pos)) {
+                            if (smartCoolingPos != null) return ValidationResult.INVALID;
                             smartCoolingPos = pos;
                         } else if (!isBlock(level, pos, casing)) {
                             return ValidationResult.INVALID;
@@ -181,14 +207,14 @@ public final class TieredWorkstationStructure {
             }
         }
 
-        // Layer y = 2
+        // Layer y = 2 (top, dy = 0 from elevated controller at (1, 2, 0))
         for (int x = -1; x <= 3; x++) {
             for (int z = 0; z <= 2; z++) {
-                BlockPos pos = toWorld(controllerPos, front, x, 2, z);
+                if (x == 1 && z == 0) continue; // controller itself
+                BlockPos pos = toWorld(controllerPos, front, x, 2, z, WorkstationTier.MEGA);
                 boolean isCore = (z == 1 && x >= 0 && x <= 2);
                 if (!isBlock(level, pos, isCore ? core : casing)) return ValidationResult.INVALID;
                 members.add(pos);
-                // 4 top corners act as FE/ME power ports
                 if ((x == -1 || x == 3) && (z == 0 || z == 2)) {
                     powerPorts.add(pos);
                 }
@@ -200,7 +226,7 @@ public final class TieredWorkstationStructure {
         }
 
         return new ValidationResult(true, Set.copyOf(members), Set.copyOf(powerPorts),
-            ifacePos, inHatchPos, outHatchPos, smartCoolingPos);
+            List.copyOf(interfaces), inHatchPos, outHatchPos, smartCoolingPos);
     }
 
     private static boolean isBlock(Level level, BlockPos pos, Block expected) {
@@ -245,10 +271,10 @@ public final class TieredWorkstationStructure {
         return false;
     }
 
-    /** Scans within the max Mega footprint radius to trigger revalidation when any part/cooling block changes. */
+    /** Scans within the max Mega footprint radius (including dy=±2 for elevated controller) to revalidate. */
     public static void notifyNearbyControllers(ServerLevel level, BlockPos changedPos) {
         List<ICompatWorkstationController> targets = new ArrayList<>();
-        for (BlockPos pos : BlockPos.betweenClosed(changedPos.offset(-2, -1, -2), changedPos.offset(2, 1, 2))) {
+        for (BlockPos pos : BlockPos.betweenClosed(changedPos.offset(-2, -2, -2), changedPos.offset(2, 2, 2))) {
             if (!level.hasChunkAt(pos)) continue;
             if (level.getBlockEntity(pos) instanceof ICompatWorkstationController controller) {
                 targets.add(controller);

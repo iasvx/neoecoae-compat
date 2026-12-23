@@ -34,6 +34,10 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             || mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
             return enableJeiChemicalMixins;
         }
+        if (mixinClassName.endsWith("ECOExternalProviderBlockingMixin")) {
+            return CompatMixinPlugin.class.getClassLoader()
+                .getResource("cn/dancingsnow/neoecoae/integration/ae2/ECOExternalProviderBlocking.class") != null;
+        }
         return true;
     }
 

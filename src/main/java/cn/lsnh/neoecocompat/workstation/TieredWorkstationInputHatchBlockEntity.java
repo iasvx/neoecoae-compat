@@ -53,6 +53,7 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
     private BlockPos controllerPos;
     private FluidStack markedCoolant = FluidStack.EMPTY;
     private long targetAmount;
+    private long lastTankSyncTick = Long.MIN_VALUE;
 
     public final FluidTank tank;
     private final ItemStackHandler upgradeInventory = new ItemStackHandler(1) {
@@ -79,7 +80,13 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
             @Override
             protected void onContentsChanged() {
                 setChanged();
-                markForUpdate();
+                if (level != null) {
+                    long tick = level.getGameTime();
+                    if (tick - lastTankSyncTick >= 10L) {
+                        lastTankSyncTick = tick;
+                        markForUpdate();
+                    }
+                }
                 var c = controller();
                 if (c != null) {
                     c.onCompatCoolantChanged();

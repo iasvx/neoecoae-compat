@@ -369,13 +369,34 @@ class CompatUnitTests {
                     for (int z = 0; z <= 2; z++) {
                         assertEquals(
                             MultiBlockRotation.localToWorld(new BlockPos(x, y, z), controllerPos, facing, false),
-                            TieredWorkstationStructure.toWorld(controllerPos, facing, x, y, z),
-                            "Rotation mismatch for facing=" + facing + " local=(" + x + "," + y + "," + z + ")"
+                            TieredWorkstationStructure.toWorld(controllerPos, facing, x, y, z, WorkstationTier.COMPACT),
+                            "Compact rotation mismatch for facing=" + facing + " local=(" + x + "," + y + "," + z + ")"
+                        );
+                        // Mega controller anchor is elevated by +1 on Y: (1, 2, 0), so every block sits 1 block lower relative to controller
+                        assertEquals(
+                            MultiBlockRotation.localToWorld(new BlockPos(x, y, z), controllerPos.below(), facing, false),
+                            TieredWorkstationStructure.toWorld(controllerPos, facing, x, y, z, WorkstationTier.MEGA),
+                            "Mega elevated rotation mismatch for facing=" + facing + " local=(" + x + "," + y + "," + z + ")"
                         );
                     }
                 }
             }
         }
+
+        // Verify Mega MultiBlockDefinition places Controller at elevated (1,2,0), Pattern Bus #1 at (1,0,2),
+        // and accepts a 2nd Pattern Bus directly above it at (1,1,2)
+        var megaPlanCtx = new cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockPlanContext(0);
+        ModMultiBlocks.forTier(WorkstationTier.MEGA).createLevel(megaPlanCtx);
+        var plannedByPos = new java.util.HashMap<BlockPos, cn.dancingsnow.neoecoae.multiblock.placement.PlannedBlock>();
+        for (var pb : megaPlanCtx.getPlannedBlocks()) {
+            plannedByPos.put(pb.relativePos(), pb);
+        }
+        assertEquals(45, plannedByPos.size(), "Mega 5x3x3 should contain 45 blocks");
+        assertTrue(plannedByPos.get(new BlockPos(1, 2, 0)).targetState().is(ModBlocks.MEGA_CONTROLLER.get()));
+        assertTrue(plannedByPos.get(new BlockPos(1, 1, 0)).targetState().is(ModBlocks.MEGA_CORE.get()));
+        assertTrue(plannedByPos.get(new BlockPos(1, 0, 2)).targetState().is(ModBlocks.MEGA_INTERFACE.get()));
+        assertTrue(plannedByPos.get(new BlockPos(1, 1, 2)).requirement()
+            .accepts(ModBlocks.MEGA_INTERFACE.get().defaultBlockState()));
 
         // Verify all 6 Mega large-workstation recipes decode cleanly against real registries
         for (String name : List.of(

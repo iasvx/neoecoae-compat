@@ -47,6 +47,7 @@ public final class NeoEcoCompat {
             Upgrades.add(AEItems.CAPACITY_CARD, ModBlocks.COMPACT_INTERFACE.get(), WorkstationTier.COMPACT.maxCapacityCards());
             Upgrades.add(AEItems.CAPACITY_CARD, ModBlocks.MEGA_INTERFACE.get(), WorkstationTier.MEGA.maxCapacityCards());
             ModMultiBlocks.registerDefinitions();
+            cn.lsnh.neoecocompat.compat.thunderbolt.ThunderboltWorkstationCompat.registerIfPresent();
         });
     }
 

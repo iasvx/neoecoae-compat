@@ -53,13 +53,15 @@ import java.util.function.Supplier;
 public final class TieredHatchUI {
     private static final int WIDTH = 176;
     private static final int HEIGHT = 168;
-    private static final ResourceLocation ATLAS = NeoEcoCompat.id("textures/gui/tiered_hatch_gui.png");
+    private static final ResourceLocation INPUT_ATLAS = NeoEcoCompat.id("textures/gui/tiered_hatch_gui.png");
+    private static final ResourceLocation OUTPUT_ATLAS = NeoEcoCompat.id("textures/gui/tiered_output_hatch_gui.png");
     private static final int TEXT_DARK = 0xFF303448;
+    private static final long MB_PER_BUCKET = 1_000L;
 
     private TieredHatchUI() {}
 
     public static ModularUI createInputHatchUI(TieredWorkstationInputHatchBlockEntity hatch, Player player) {
-        UIElement root = basePanel(hatch.getBlockState().getBlock().getDescriptionId(), player);
+        UIElement root = basePanel(INPUT_ATLAS, hatch.getBlockState().getBlock().getDescriptionId(), player);
 
         // Tank (left)
         FluidSlot tankSlot = new FluidSlot();
@@ -72,22 +74,24 @@ public final class TieredHatchUI {
         root.addChild(tankSlot);
 
         // Top-right: Network Pull Card slot (148, 31)
-        addUpgradeSlot(root, hatch.getUpgradeInventory(), "gui.neoecoae_compat.hatch.pull_card_empty");
+        addUpgradeSlot(root, hatch.getUpgradeInventory(), 148, 31, "gui.neoecoae_compat.hatch.pull_card_empty");
 
         // Bottom-right: JEI/EMI Phantom Marked Coolant Filter Slot (148, 53)
         MarkedCoolantSlot filterSlot = new MarkedCoolantSlot(hatch, player);
         filterSlot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(148).top(53).width(16).height(16));
         root.addChild(filterSlot);
 
-        // RPCs for adjusting target stock amount
-        RPCEmitter setTargetRpc = root.addRPCEvent(RPCEventBuilder.simple(Long.class, amount -> {
-            if (amount != null && !hatch.isRemoved()) {
-                hatch.setTargetAmount(amount);
+        long maxBuckets = Math.max(1L, hatch.tank.getCapacity() / MB_PER_BUCKET);
+
+        // RPCs for adjusting target stock amount (stored in mB, edited in B)
+        RPCEmitter setTargetRpc = root.addRPCEvent(RPCEventBuilder.simple(Long.class, amountMb -> {
+            if (amountMb != null && !hatch.isRemoved()) {
+                hatch.setTargetAmount(amountMb);
             }
         }));
-        RPCEmitter adjustTargetRpc = root.addRPCEvent(RPCEventBuilder.simple(Long.class, delta -> {
-            if (delta != null && !hatch.isRemoved()) {
-                hatch.setTargetAmount(hatch.getTargetAmount() + delta);
+        RPCEmitter adjustTargetRpc = root.addRPCEvent(RPCEventBuilder.simple(Long.class, deltaMb -> {
+            if (deltaMb != null && !hatch.isRemoved()) {
+                hatch.setTargetAmount(hatch.getTargetAmount() + deltaMb);
             }
         }));
 
@@ -102,30 +106,37 @@ public final class TieredHatchUI {
         root.addChild(statusLine);
         root.addChild(stockLabel);
 
-        // Numeric stock input field (mB) + quick - / + buttons
+        // Numeric stock input field (unified unit: B) + unit label + quick - / + buttons
         AE2TextField amountField = new AE2TextField();
-        amountField.setNumbersOnlyLong(0L, hatch.tank.getCapacity());
-        amountField.setText(Long.toString(hatch.getTargetAmount()), false);
-        amountField.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(47).top(49).width(58).height(13));
+        amountField.setNumbersOnlyLong(0L, maxBuckets);
+        amountField.setText(Long.toString(hatch.getTargetAmount() / MB_PER_BUCKET), false);
+        amountField.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(47).top(49).width(48).height(13));
         amountField.setTextResponder(str -> {
             try {
-                long parsed = Long.parseLong(str.trim());
-                setTargetRpc.send(Math.clamp(parsed, 0L, (long) hatch.tank.getCapacity()));
+                long parsedBuckets = Long.parseLong(str.trim());
+                long clampedBuckets = Math.clamp(parsedBuckets, 0L, maxBuckets);
+                setTargetRpc.send(clampedBuckets * MB_PER_BUCKET);
             } catch (NumberFormatException ignored) {}
         });
         amountField.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> e.hoverTooltips = new HoverTooltips(List.of(
             Component.translatable("gui.neoecoae_compat.hatch.stock_input_tip",
-                DisplayNumbers.grouped(hatch.tank.getCapacity())).withStyle(ChatFormatting.AQUA)
+                DisplayNumbers.grouped(maxBuckets)).withStyle(ChatFormatting.AQUA)
         ), null, null, null));
         root.addChild(amountField);
 
+        TextElement unitLabel = label(Component.literal("B"), 97, 52, 9, 9, TEXT_DARK, 7);
+        root.addChild(unitLabel);
+
+        // Click: ±1 B | Shift: ±64 B | Ctrl: ±512 B
         Button minusBtn = stepButton("-", 107, 49, 13, 13, () -> {
-            long step = Screen.hasShiftDown() ? 64_000L : (Screen.hasControlDown() ? 1_000L : 16_000L);
-            adjustTargetRpc.send(-step);
+            long stepMb = Screen.hasControlDown() ? 512L * MB_PER_BUCKET
+                : (Screen.hasShiftDown() ? 64L * MB_PER_BUCKET : MB_PER_BUCKET);
+            adjustTargetRpc.send(-stepMb);
         }, "gui.neoecoae_compat.hatch.stock_step_tip");
         Button plusBtn = stepButton("+", 122, 49, 13, 13, () -> {
-            long step = Screen.hasShiftDown() ? 64_000L : (Screen.hasControlDown() ? 1_000L : 16_000L);
-            adjustTargetRpc.send(step);
+            long stepMb = Screen.hasControlDown() ? 512L * MB_PER_BUCKET
+                : (Screen.hasShiftDown() ? 64L * MB_PER_BUCKET : MB_PER_BUCKET);
+            adjustTargetRpc.send(stepMb);
         }, "gui.neoecoae_compat.hatch.stock_step_tip");
         root.addChild(minusBtn);
         root.addChild(plusBtn);
@@ -137,7 +148,7 @@ public final class TieredHatchUI {
             CompoundTag st = live[0];
             boolean hasCard = st.getBoolean("hasCard");
             boolean online = st.getBoolean("online");
-            long target = st.getLong("targetAmount");
+            long targetBuckets = st.getLong("targetAmount") / MB_PER_BUCKET;
             if (!hasCard) {
                 statusLine.setText(Component.translatable("gui.neoecoae_compat.hatch.pull_no_card"));
             } else if (!online) {
@@ -148,9 +159,9 @@ public final class TieredHatchUI {
                     .withStyle(ChatFormatting.DARK_GREEN));
             }
             stockLabel.setText(Component.translatable("gui.neoecoae_compat.hatch.stock_line",
-                DisplayNumbers.compact(target)));
+                DisplayNumbers.grouped(targetBuckets)));
             if (!amountField.isFocused()) {
-                amountField.setText(Long.toString(target), false);
+                amountField.setText(Long.toString(targetBuckets), false);
             }
         };
         refresh.run();
@@ -166,7 +177,7 @@ public final class TieredHatchUI {
     }
 
     public static ModularUI createOutputHatchUI(TieredWorkstationOutputHatchBlockEntity hatch, Player player) {
-        UIElement root = basePanel(hatch.getBlockState().getBlock().getDescriptionId(), player);
+        UIElement root = basePanel(OUTPUT_ATLAS, hatch.getBlockState().getBlock().getDescriptionId(), player);
 
         // Tank (left, drain-only)
         FluidSlot tankSlot = new FluidSlot();
@@ -178,8 +189,8 @@ public final class TieredHatchUI {
         tankSlot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(15).top(26).width(22).height(50));
         root.addChild(tankSlot);
 
-        // Top-right: AE2 Overflow Destruction Card slot (148, 31)
-        addUpgradeSlot(root, hatch.getUpgradeInventory(), "gui.neoecoae_compat.hatch.void_card_empty");
+        // Centered single slot on right panel: AE2 Overflow Destruction Card (148, 43) — no unused empty slot!
+        addUpgradeSlot(root, hatch.getUpgradeInventory(), 148, 43, "gui.neoecoae_compat.hatch.void_card_empty");
 
         // Synced status state
         final CompoundTag[] live = { outputSnapshot(hatch) };
@@ -294,10 +305,10 @@ public final class TieredHatchUI {
         }
     }
 
-    private static UIElement basePanel(String titleKey, Player player) {
+    private static UIElement basePanel(ResourceLocation atlas, String titleKey, Player player) {
         UIElement root = new UIElement();
         root.layout(l -> l.width(WIDTH).height(HEIGHT).paddingAll(0));
-        root.style(s -> s.backgroundTexture(SpriteTexture.of(ATLAS).setSprite(0, 0, WIDTH, HEIGHT)));
+        root.style(s -> s.backgroundTexture(SpriteTexture.of(atlas).setSprite(0, 0, WIDTH, HEIGHT)));
         root.addChild(label(Component.translatable(titleKey), 8, 7, 160, 10, TEXT_DARK, 8));
 
         for (int row = 0; row < 3; row++) {
@@ -317,19 +328,20 @@ public final class TieredHatchUI {
             slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
             slot.slotStyle(s -> s.isPlayerSlot(true));
             int x = 8 + col * 18;
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(144).width(16).height(16));
+            int y = 144;
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
             root.addChild(slot);
         }
         return root;
     }
 
-    private static void addUpgradeSlot(UIElement root, IItemHandlerModifiable inv, String emptyTipKey) {
+    private static void addUpgradeSlot(UIElement root, IItemHandlerModifiable inv, int x, int y, String emptyTipKey) {
         ItemSlot slot = new ItemSlot(new ItemHandlerSlot(inv, 0) {
             @Override
             public int getMaxStackSize(ItemStack stack) { return 1; }
         });
         slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
-        slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(148).top(31).width(16).height(16));
+        slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
         slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
             if (inv.getStackInSlot(0).isEmpty()) {
                 e.hoverTooltips = new HoverTooltips(
