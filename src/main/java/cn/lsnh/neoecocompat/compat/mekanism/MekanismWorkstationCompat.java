@@ -6,7 +6,9 @@ import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationRecipeAdapters;
 import cn.dancingsnow.neoecoae.integration.ae2.keyreuse.ECOKeyFactory;
 import cn.dancingsnow.neoecoae.recipe.IntegratedWorkingStationRecipe;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipe;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipeGroup;
 import cn.lsnh.neoecocompat.CompatConfig;
+import org.jetbrains.annotations.Nullable;
 import cn.lsnh.neoecocompat.ModItems;
 import cn.lsnh.neoecocompat.NeoEcoCompat;
 import mekanism.api.chemical.ChemicalStack;
@@ -415,8 +417,9 @@ public final class MekanismWorkstationCompat {
         }
         RotaryRecipe recipe = requireRecipe(holder, RotaryRecipe.class);
         long fe = joulesToFe(50L);
-        // Each RecipeHolder maps to one LargeWorkstationRecipe; prefer Fluid -> Chemical (decondensentrating)
-        // when bidirectional so fluids can feed Mekanism chemical chains, or use Chemical -> Fluid for one-way recipes.
+        // Primary adapter emits Fluid -> Chemical (Decondensentrating) when present, or Chemical -> Fluid
+        // for condensentrating-only recipes. Bidirectional recipes also emit their Condensentrating direction
+        // via adaptRotaryCondensentratingVariant(...) so both evaporation and condensation are available!
         if (recipe.hasFluidToChemical()) {
             SizedFluidIngredient fluidInput = extractFluidInput(recipe.getFluidInput());
             ChemicalStack chemOutput = singleOutput(recipe.getChemicalOutputDefinition(), holder.id());
@@ -425,16 +428,49 @@ public final class MekanismWorkstationCompat {
                 ItemStack.EMPTY, FluidStack.EMPTY, List.of(), List.of(outputStack), 1, fe);
         }
         if (recipe.hasChemicalToFluid()) {
-            GenericStack chemInput = MekanismChemicalBridge.fromIngredient(
-                recipe.getChemicalInput(), recipe.getChemicalInput().amount());
-            FluidStack fluidOutput = singleOutput(recipe.getFluidOutputDefinition(), holder.id()).copy();
-            if (fluidOutput.isEmpty()) {
-                throw new IllegalArgumentException("Empty rotary fluid output: " + holder.id());
-            }
-            return buildRecipe(holder.id(), MekanismRecipeTypes.NAME_ROTARY, List.of(), EMPTY_FLUID,
-                ItemStack.EMPTY, fluidOutput, List.of(chemInput), List.of(), 1, fe);
+            return buildRotaryCondensentratingRecipe(holder.id(), recipe, fe);
         }
         throw new IllegalArgumentException("Rotary recipe has neither direction: " + holder.id());
+    }
+
+    /**
+     * Emits the Condensentrating (Chemical -> Fluid) direction for bidirectional Rotary recipes
+     * (including KubeJS rotary recipes where both directions live in one RecipeHolder).
+     */
+    @Nullable
+    public static LargeWorkstationRecipeGroup.Variant adaptRotaryCondensentratingVariant(RecipeHolder<?> holder) {
+        if (!CompatConfig.mekanismIncludeRotary()) return null;
+        if (!(holder.value() instanceof RotaryRecipe recipe) || recipe.isIncomplete()) return null;
+        if (!recipe.hasFluidToChemical() || !recipe.hasChemicalToFluid()) return null;
+
+        ResourceLocation condenseId = ResourceLocation.fromNamespaceAndPath(
+            holder.id().getNamespace(),
+            holder.id().getPath() + "_condensentrating"
+        );
+        LargeWorkstationRecipe condenseRecipe = buildRotaryCondensentratingRecipe(condenseId, recipe, joulesToFe(50L));
+        return new LargeWorkstationRecipeGroup.Variant(
+            condenseRecipe,
+            holder.id(),
+            MekanismRecipeTypes.NAME_ROTARY,
+            Set.of(MODULE_ID),
+            false,
+            false
+        );
+    }
+
+    private static LargeWorkstationRecipe buildRotaryCondensentratingRecipe(
+        ResourceLocation id,
+        RotaryRecipe recipe,
+        long fe
+    ) {
+        GenericStack chemInput = MekanismChemicalBridge.fromIngredient(
+            recipe.getChemicalInput(), recipe.getChemicalInput().amount());
+        FluidStack fluidOutput = singleOutput(recipe.getFluidOutputDefinition(), id).copy();
+        if (fluidOutput.isEmpty()) {
+            throw new IllegalArgumentException("Empty rotary fluid output: " + id);
+        }
+        return buildRecipe(id, MekanismRecipeTypes.NAME_ROTARY, List.of(), EMPTY_FLUID,
+            ItemStack.EMPTY, fluidOutput, List.of(chemInput), List.of(), 1, fe);
     }
 
     // ---- Shared validation & conversion helpers ----

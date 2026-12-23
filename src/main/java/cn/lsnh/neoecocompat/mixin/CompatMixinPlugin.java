@@ -13,14 +13,16 @@ import java.util.Set;
  */
 public final class CompatMixinPlugin implements IMixinConfigPlugin {
     private boolean enableJeiChemicalMixins;
+    private boolean enableMekanismChemicalMixins;
 
     @Override
     public void onLoad(String mixinPackage) {
         LoadingModList mods = LoadingModList.get();
-        this.enableJeiChemicalMixins = mods != null
-            && mods.getModFileById("jei") != null
+        this.enableMekanismChemicalMixins = mods != null
             && mods.getModFileById("mekanism") != null
             && mods.getModFileById("appmek") != null;
+        this.enableJeiChemicalMixins = this.enableMekanismChemicalMixins
+            && mods.getModFileById("jei") != null;
     }
 
     @Override
@@ -33,6 +35,9 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith("LargeWorkingStationCategoryMixin")
             || mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
             return enableJeiChemicalMixins;
+        }
+        if (mixinClassName.endsWith("LargeWorkstationRecipeSourcesMixin")) {
+            return enableMekanismChemicalMixins;
         }
         if (mixinClassName.endsWith("ECOExternalProviderBlockingMixin")) {
             return CompatMixinPlugin.class.getClassLoader()

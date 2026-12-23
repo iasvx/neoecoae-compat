@@ -31,6 +31,7 @@ import mekanism.api.recipes.basic.BasicElectrolysisRecipe;
 import mekanism.api.recipes.basic.BasicMetallurgicInfuserRecipe;
 import mekanism.api.recipes.basic.BasicPressurizedReactionRecipe;
 import mekanism.api.recipes.basic.BasicPurifyingRecipe;
+import mekanism.api.recipes.basic.BasicRotaryRecipe;
 import mekanism.api.recipes.basic.BasicSawmillRecipe;
 import mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess;
 import net.minecraft.core.BlockPos;
@@ -309,6 +310,51 @@ class CompatUnitTests {
         // Crushing has no chemical slots
         LargeWorkstationRecipe crush = LargeWorkstationRecipes.getGroup(manager, regs, crushId).representative();
         assertFalse(MekanismJeiHelper.hasChemicalSlot(crush));
+    }
+
+    @Test
+    void bidirectionalRotaryRecipesEmitBothEvaporationAndCondensation() {
+        var regs = registries();
+        RecipeManager manager = new RecipeManager(regs);
+        var waterVapor = chemical("water_vapor");
+        ResourceLocation rotaryId = NeoEcoCompat.id("test/rotary_water");
+        ResourceLocation condenseId = NeoEcoCompat.id("test/rotary_water_condensentrating");
+
+        manager.replaceRecipes(List.of(
+            new RecipeHolder<>(rotaryId, new BasicRotaryRecipe(
+                IngredientCreatorAccess.fluid().from(new FluidStack(Fluids.WATER, 1)),
+                IngredientCreatorAccess.chemicalStack().from(waterVapor.value(), 1),
+                new ChemicalStack(waterVapor, 1L),
+                new FluidStack(Fluids.WATER, 1)
+            ))
+        ));
+
+        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
+        assertEquals(2, groups.size(), "Bidirectional rotary recipe must produce BOTH Fluid->Chemical and Chemical->Fluid groups");
+
+        // 1. Decondensentrating (蒸发/去冷凝): Water -> Water Vapor
+        LargeWorkstationRecipe decondense = LargeWorkstationRecipes.getGroup(manager, regs, rotaryId).representative();
+        assertFalse(MekanismJeiHelper.usesLeftTankForChemical(decondense));
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(decondense));
+        KeyCounter decondIn = new KeyCounter();
+        decondIn.add(AEFluidKey.of(Fluids.WATER), 10);
+        KeyCounter decondOut = new KeyCounter();
+        decondOut.add(MekanismKey.of(new ChemicalStack(waterVapor, 1L)), 10);
+        assertEquals(10L, decondense.matchingMultiplier(decondIn, decondOut));
+
+        // 2. Condensentrating (冷凝): Water Vapor -> Water
+        var condenseGroup = LargeWorkstationRecipes.getGroup(manager, regs, condenseId);
+        assertNotNull(condenseGroup, "Condensentrating variant group must be present");
+        assertTrue(condenseGroup.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty());
+        assertEquals(1, condenseGroup.availableVariants(MekanismWorkstationCompat.MODULE_ID).size());
+        LargeWorkstationRecipe condense = condenseGroup.representative();
+        assertTrue(MekanismJeiHelper.usesLeftTankForChemical(condense));
+        assertFalse(MekanismJeiHelper.usesRightTankForChemical(condense));
+        KeyCounter condIn = new KeyCounter();
+        condIn.add(MekanismKey.of(new ChemicalStack(waterVapor, 1L)), 10);
+        KeyCounter condOut = new KeyCounter();
+        condOut.add(AEFluidKey.of(Fluids.WATER), 10);
+        assertEquals(10L, condense.matchingMultiplier(condIn, condOut));
     }
 
     @Test

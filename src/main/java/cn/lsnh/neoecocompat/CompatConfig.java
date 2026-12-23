@@ -31,7 +31,7 @@ public final class CompatConfig {
             .comment("Adapt Mekanism chemical_conversion recipes (e.g. Enriched Redstone -> Redstone chemical) when Applied Mekanistics is loaded.")
             .define("includeChemicalConversion", true);
         MEKANISM_INCLUDE_ROTARY = builder
-            .comment("Adapt Mekanism Rotary Condensentrator recipes (Fluid -> Chemical for bidirectional recipes, or the sole direction for one-way recipes) when Applied Mekanistics is loaded.")
+            .comment("Adapt Mekanism Rotary Condensentrator recipes (both Decondensentrating Fluid -> Chemical and Condensentrating Chemical -> Fluid directions) when Applied Mekanistics is loaded.")
             .define("includeRotary", true);
         builder.pop();
 
