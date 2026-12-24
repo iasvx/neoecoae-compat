@@ -35,7 +35,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.neoforged.neoforge.common.crafting.SizedIngredient;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
@@ -55,6 +57,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class MekanismWorkstationCompat {
     public static final ResourceLocation MODULE_ID = NeoEcoCompat.id("mekanism");
+    public static final ResourceLocation MINECRAFT_SMELTING_TYPE = ResourceLocation.withDefaultNamespace("smelting");
 
     private static final int DEFAULT_PRIORITY = 100;
     private static final SizedFluidIngredient EMPTY_FLUID = new SizedFluidIngredient(FluidIngredient.empty(), 1);
@@ -74,6 +77,10 @@ public final class MekanismWorkstationCompat {
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_ENRICHING, 200, 50L));
         registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SMELTING, CompatConfig::mekanismIncludeSmelting,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_SMELTING, 200, 50L));
+        // Mekanism's Energized Smelter dynamically runs all vanilla minecraft:smelting recipes
+        // (Mekanism ships 0 native mekanism:smelting JSONs; all dust->ingot & furnace recipes use minecraft:smelting).
+        registerAdapter(supportedTypes, MINECRAFT_SMELTING_TYPE, CompatConfig::mekanismIncludeSmelting,
+            MekanismWorkstationCompat::adaptVanillaSmelting);
         registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMBINING, CompatConfig::mekanismIncludeCombining,
             (h, r) -> adaptCombiner(h));
         registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SAWING, CompatConfig::mekanismIncludeSawing,
@@ -145,8 +152,11 @@ public final class MekanismWorkstationCompat {
         ECOWorkstationRecipeAdapters.Adapter adapter
     ) {
         supportedTypes.add(sourceType);
+        String adapterKey = sourceType.getNamespace().equals("mekanism")
+            ? "mekanism_" + sourceType.getPath()
+            : "mekanism_" + sourceType.getNamespace() + "_" + sourceType.getPath();
         ECOWorkstationRecipeAdapters.register(
-            NeoEcoCompat.id("mekanism_" + sourceType.getPath()),
+            NeoEcoCompat.id(adapterKey),
             DEFAULT_PRIORITY,
             sourceType,
             (holder, registries) -> {
@@ -159,6 +169,31 @@ public final class MekanismWorkstationCompat {
     }
 
     // ---- Pure item / fluid adapters ----
+
+    private static LargeWorkstationRecipe adaptVanillaSmelting(
+        RecipeHolder<?> holder,
+        HolderLookup.Provider registries
+    ) {
+        if (!(holder.value() instanceof SmeltingRecipe smelting) || smelting.isSpecial()) {
+            throw new IllegalArgumentException("Expected non-special SmeltingRecipe: " + holder.id());
+        }
+        var ingredients = smelting.getIngredients();
+        if (ingredients.size() != 1) {
+            throw new IllegalArgumentException("Unexpected smelting ingredient count (" + ingredients.size() + "): " + holder.id());
+        }
+        Ingredient ingredient = ingredients.getFirst();
+        if (ingredient == null || ingredient.isEmpty() || ingredient.getItems().length == 0) {
+            throw new IllegalArgumentException("Empty smelting ingredient: " + holder.id());
+        }
+        ItemStack output = smelting.getResultItem(registries).copy();
+        if (output.isEmpty()) {
+            throw new IllegalArgumentException("Empty smelting output: " + holder.id());
+        }
+        int baseTicks = Math.max(1, smelting.getCookingTime());
+        long fe = joulesToFe(Math.multiplyExact(50L, baseTicks));
+        return buildRecipe(holder.id(), MINECRAFT_SMELTING_TYPE, List.of(new SizedIngredient(ingredient, 1)),
+            EMPTY_FLUID, output, FluidStack.EMPTY, List.of(), List.of(), baseTicks, fe);
+    }
 
     private static LargeWorkstationRecipe adaptItemToItem(
         RecipeHolder<?> holder,

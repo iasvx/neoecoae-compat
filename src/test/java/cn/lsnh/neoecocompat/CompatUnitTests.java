@@ -315,6 +315,7 @@ class CompatUnitTests {
         var waterVapor = chemical("water_vapor");
 
         ResourceLocation crushId = NeoEcoCompat.id("test/mek_crush");
+        ResourceLocation vanillaSmeltId = NeoEcoCompat.id("test/vanilla_smelt_stone");
         ResourceLocation combineId = NeoEcoCompat.id("test/mek_combine");
         ResourceLocation sawId = NeoEcoCompat.id("test/mek_saw");
         ResourceLocation infuseId = NeoEcoCompat.id("test/mek_infuse");
@@ -327,6 +328,14 @@ class CompatUnitTests {
             new RecipeHolder<>(crushId, new BasicCrushingRecipe(
                 IngredientCreatorAccess.item().from(Items.COBBLESTONE, 1),
                 new ItemStack(Items.GRAVEL, 1)
+            )),
+            new RecipeHolder<>(vanillaSmeltId, new net.minecraft.world.item.crafting.SmeltingRecipe(
+                "",
+                net.minecraft.world.item.crafting.CookingBookCategory.BLOCKS,
+                net.minecraft.world.item.crafting.Ingredient.of(Items.COBBLESTONE),
+                new ItemStack(Items.STONE, 1),
+                0.1f,
+                200
             )),
             new RecipeHolder<>(combineId, new BasicCombinerRecipe(
                 IngredientCreatorAccess.item().from(Items.RAW_IRON, 8),
@@ -375,9 +384,19 @@ class CompatUnitTests {
 
         List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
         // Combiner (mekanism:combining) and Precision Sawmill (mekanism:sawing) are disabled by default in CompatConfig
-        assertEquals(6, groups.size(), "6 enabled Mekanism test recipes should adapt (combining & sawing default off)");
+        assertEquals(7, groups.size(), "7 enabled Mekanism test recipes (including minecraft:smelting for Energized Smelter) should adapt");
         assertNull(LargeWorkstationRecipes.getGroup(manager, regs, combineId), "Combiner should be disabled by default");
         assertNull(LargeWorkstationRecipes.getGroup(manager, regs, sawId), "Sawmill should be disabled by default");
+
+        // Verify vanilla minecraft:smelting adapts into Mekanism Energized Smelter (50 J/t * 200t = 4,000 FE)
+        LargeWorkstationRecipe smelt = LargeWorkstationRecipes.getGroup(manager, regs, vanillaSmeltId).representative();
+        assertEquals(MekanismWorkstationCompat.MINECRAFT_SMELTING_TYPE, smelt.sourceType());
+        assertEquals(4_000L, smelt.feEnergy());
+        KeyCounter smeltIn = new KeyCounter();
+        smeltIn.add(AEItemKey.of(Items.COBBLESTONE), 4);
+        KeyCounter smeltOut = new KeyCounter();
+        smeltOut.add(AEItemKey.of(Items.STONE), 4);
+        assertEquals(4L, smelt.matchingMultiplier(smeltIn, smeltOut));
 
         // Verify default CompatConfig flags: only combining, sawing, pigment_extracting, pigment_mixing, painting are false
         assertTrue(CompatConfig.enderioIncludeAlloySmelting());
@@ -448,10 +467,11 @@ class CompatUnitTests {
         assertEquals(1, prc.extraInputs().size());
         assertEquals(1, prc.additionalOutputs().size());
 
-        // Verify all 25 Mekanism recipe types are registered on the Mekanism module (individually toggleable in config)
+        // Verify all 25 Mekanism recipe types + vanilla minecraft:smelting (Energized Smelter) are registered
         var mekModule = ECOWorkstationModules.find(MekanismWorkstationCompat.MODULE_ID);
         assertNotNull(mekModule);
-        assertEquals(25, mekModule.sourceTypes().size());
+        assertEquals(26, mekModule.sourceTypes().size());
+        assertTrue(mekModule.sourceTypes().contains(MekanismWorkstationCompat.MINECRAFT_SMELTING_TYPE));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PAINTING));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_MIXING));
