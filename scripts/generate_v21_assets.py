@@ -169,10 +169,10 @@ def make_compact_ctm_tile(mask: int) -> Image.Image:
             px[cx, cy] = ECO_SILVER
             px[ix, cy] = ECO_WHITE
             px[cx, iy] = ECO_WHITE
-            px[ix, iy] = ECO_INDIGO
-            px[jx, iy] = ECO_STEEL_DARK
-            px[ix, jy] = ECO_STEEL_DARK
-            px[jx, jy] = ECO_CYAN
+            px[ix, iy] = ECO_STEEL_DARK
+            px[jx, iy] = ECO_SILVER
+            px[ix, jy] = ECO_SILVER
+            px[jx, jy] = ECO_SILVER_HI
 
     # Centered ECO dark-indigo concentric hub where 4 blocks meet in the middle of any 2x2 face
     for cond, ox, oy in [
@@ -516,6 +516,114 @@ def make_mega_flow_emissive_masks():
     # 7. Crisp pure-white luminous strip texture for outer 5x3x3 chassis pinstripe & core docking rims
     trim_glow = Image.new("RGBA", (16, 16), (255, 255, 255, 255))
     trim_glow.save(CTM_DIR / "mega_trim_glow.png")
+
+    # 8. Crisp high-contrast seamless 48x48 pixel-art snowflake overlay for active/smart cooling on porcelain casings
+    # Uses subtle glacier-blue shading (darker sapphire tips + luminous ice centers) so flakes pop cleanly on white porcelain!
+    S = 48
+    snow = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+    snpx = snow.load()
+
+    def put_snow(x, y, rgb, a):
+        xx, yy = x % S, y % S
+        if a > snpx[xx, yy][3]:
+            snpx[xx, yy] = (rgb[0], rgb[1], rgb[2], clamp(a))
+
+    ICE_CORE = (210, 245, 255)   # bright frost highlight center
+    ICE_ARM  = (115, 200, 255)   # rich sky-ice crystal arms
+    ICE_TIP  = (62, 138, 224)    # high-contrast glacier sapphire tips/outline
+
+    def draw_flake_5(cx, cy):
+        put_snow(cx, cy, ICE_CORE, 255)
+        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            put_snow(cx + dx, cy + dy, ICE_ARM, 235)
+        for dx, dy in [(-2, 0), (2, 0), (0, -2), (0, 2)]:
+            put_snow(cx + dx, cy + dy, ICE_TIP, 205)
+        for dx, dy in [(-1, -1), (1, -1), (-1, 1), (1, 1)]:
+            put_snow(cx + dx, cy + dy, ICE_TIP, 180)
+
+    def draw_flake_3(cx, cy):
+        put_snow(cx, cy, ICE_CORE, 245)
+        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            put_snow(cx + dx, cy + dy, ICE_TIP, 200)
+
+    # Richer, slightly denser snowflake field balanced across 48x48
+    for cx, cy in [(7, 6), (25, 11), (41, 7), (15, 23), (34, 26), (8, 37), (27, 40), (43, 38)]:
+        draw_flake_5(cx, cy)
+    for cx, cy in [(17, 5), (34, 15), (4, 17), (23, 21), (44, 21), (12, 31), (37, 33), (19, 44), (36, 45), (3, 44)]:
+        draw_flake_3(cx, cy)
+    for cx, cy in [(12, 12), (30, 5), (46, 13), (9, 26), (28, 32), (42, 30), (18, 37), (2, 31), (32, 20), (21, 15), (45, 45), (14, 41)]:
+        put_snow(cx, cy, ICE_TIP, 185)
+    snow.save(CTM_DIR / "mega_frost_snowflakes.png")
+
+    # 9. Crisp high-contrast seamless 48x48 pixel-art rising flame & ember overlay for preheating on lower casings
+    flame = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+    flpx = flame.load()
+
+    def put_flame(x, y, rgb, a):
+        xx, yy = x % S, y % S
+        if a > flpx[xx, yy][3]:
+            flpx[xx, yy] = (rgb[0], rgb[1], rgb[2], clamp(a))
+
+    FL_CORE = (255, 224, 135)   # bright solar-gold flame core
+    FL_MID  = (255, 136, 42)    # vivid warm amber flame body
+    FL_EDGE = (224, 72, 26)     # high-contrast deep ember-orange contour
+
+    def draw_wisp(cx, cy):
+        put_flame(cx, cy + 2, FL_EDGE, 225)
+        put_flame(cx - 1, cy + 1, FL_EDGE, 205)
+        put_flame(cx, cy + 1, FL_CORE, 255)
+        put_flame(cx + 1, cy + 1, FL_EDGE, 205)
+        put_flame(cx - 1, cy, FL_MID, 185)
+        put_flame(cx, cy, FL_MID, 240)
+        put_flame(cx + 1, cy, FL_EDGE, 175)
+        put_flame(cx, cy - 1, FL_MID, 210)
+        put_flame(cx + 1, cy - 2, FL_EDGE, 165)
+        put_flame(cx, cy - 3, FL_EDGE, 125)
+
+    def draw_mini_wisp(cx, cy):
+        put_flame(cx, cy + 1, FL_EDGE, 215)
+        put_flame(cx - 1, cy, FL_EDGE, 170)
+        put_flame(cx, cy, FL_CORE, 245)
+        put_flame(cx + 1, cy, FL_MID, 170)
+        put_flame(cx, cy - 1, FL_MID, 195)
+        put_flame(cx, cy - 2, FL_EDGE, 130)
+
+    for cx, cy in [(8, 11), (26, 8), (41, 14), (17, 25), (34, 24), (9, 38), (27, 37), (43, 40)]:
+        draw_wisp(cx, cy)
+    for cx, cy in [(17, 7), (35, 12), (4, 24), (24, 19), (44, 27), (15, 34), (35, 34), (20, 44), (38, 45)]:
+        draw_mini_wisp(cx, cy)
+    for cx, cy in [(13, 15), (30, 17), (7, 19), (22, 31), (45, 19), (12, 29), (30, 43), (3, 34), (25, 45), (39, 29)]:
+        put_flame(cx, cy, FL_EDGE, 195)
+        put_flame(cx, cy - 1, FL_MID, 130)
+    flame.save(CTM_DIR / "mega_preheat_flames.png")
+
+    # 10. Compact Workstation emissive masks:
+    # 10a. Seamless 16x16 horizontal energy waveform for Compact Controller LCD screen (x=4..11, y=4..11)
+    c_wave = Image.new("RGBA", (16, 16), (255, 255, 255, 0))
+    cwpx = c_wave.load()
+    for x in range(16):
+        pulse = 0.5 + 0.5 * math.sin((x / 16.0) * 2.0 * math.pi)
+        cwpx[x, 5] = (255, 255, 255, clamp(85 + 165 * pulse))
+        cwpx[x, 6] = (255, 255, 255, clamp(60 + 140 * pulse))
+        pulse2 = 0.5 + 0.5 * math.sin(((x + 6) / 16.0) * 2.0 * math.pi)
+        cwpx[x, 8] = (255, 255, 255, clamp(55 + 135 * pulse2))
+        cwpx[x, 9] = (255, 255, 255, clamp(75 + 145 * pulse2))
+        cwpx[x, 10] = (255, 255, 255, clamp(40 + 95 * pulse))
+    c_wave.save(CTM_DIR / "compact_screen_wave.png")
+
+    # 10b. Compact 2x2 face center hub diamond glow (16x16 centered soft glow cross)
+    c_hub = Image.new("RGBA", (16, 16), (255, 255, 255, 0))
+    chpx = c_hub.load()
+    for y in range(16):
+        for x in range(16):
+            dist = abs(x - 7.5) + abs(y - 7.5)
+            if dist <= 1.2:
+                chpx[x, y] = (255, 255, 255, 250)
+            elif dist <= 2.6:
+                chpx[x, y] = (255, 255, 255, 165)
+            elif dist <= 4.2:
+                chpx[x, y] = (255, 255, 255, 75)
+    c_hub.save(CTM_DIR / "compact_hub_glow.png")
 
 
 def make_mega_core_working_anim(mask: int) -> Image.Image:

@@ -53,9 +53,13 @@ public final class ThermalColorPalette {
 
     /**
      * Returns rightward stream speed in texture-tiles per second.
-     * Gently drifts while idle/cool so temperature color stays alive; accelerates smoothly with heat & active load.
+     * When overclock is OFF, the center core stream stays completely stationary (0.0).
+     * When overclock is ON, gently drifts while idle and accelerates smoothly with heat & active load.
      */
-    public static float flowSpeedTilesPerSecond(double kelvin, boolean working, boolean overheated) {
+    public static float flowSpeedTilesPerSecond(double kelvin, boolean overclocked, boolean working, boolean overheated) {
+        if (!overclocked) {
+            return 0.0f;
+        }
         if (overheated) {
             return 0.14f;
         }

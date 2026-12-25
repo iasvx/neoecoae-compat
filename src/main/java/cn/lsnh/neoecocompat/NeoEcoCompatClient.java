@@ -1,6 +1,7 @@
 package cn.lsnh.neoecocompat;
 
 import appeng.init.client.InitScreens;
+import cn.lsnh.neoecocompat.client.CompactWorkstationRenderer;
 import cn.lsnh.neoecocompat.client.ConnectedWorkstationBakedModel;
 import cn.lsnh.neoecocompat.client.MegaWorkstationRenderer;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceMenu;
@@ -46,6 +47,7 @@ public final class NeoEcoCompatClient {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(ModBlockEntities.COMPACT_CONTROLLER.get(), CompactWorkstationRenderer::new);
         event.registerBlockEntityRenderer(ModBlockEntities.MEGA_CONTROLLER.get(), MegaWorkstationRenderer::new);
     }
 }

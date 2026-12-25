@@ -583,13 +583,16 @@ class CompatUnitTests {
         assertNotEquals(t4Rgb, t6Rgb);
         assertNotEquals(t6Rgb, t9Rgb);
         assertNotEquals(coldRgb, cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleTrailingRgb(zeroC, false, 0.0D));
+        assertEquals(0.0f,
+            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC + 80.0D, false, true, false),
+            "Core stream must stay completely stationary when overclock is OFF");
         assertTrue(
-            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC + 80.0D, true, false)
-                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, false)
+            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC + 80.0D, true, true, false)
+                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, true, false)
         );
         assertTrue(
-            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, false)
-                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, false, false)
+            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, true, false)
+                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, false, false)
         );
         assertEquals(6, WorkstationTier.MEGA.basePatternRows());
         assertEquals(8, WorkstationTier.MEGA.maxCapacityCards());

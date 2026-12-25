@@ -150,7 +150,13 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     private boolean lastSyncedOverheated;
     private boolean lastSyncedWorking;
     private boolean lastSyncedOverclocked;
+    private boolean lastSyncedActiveCooling;
+    private boolean lastSyncedPreheating;
+    private boolean lastSyncedSmartCooling;
+    private boolean lastSyncedOnline;
     private long lastVisualSyncTick = -1L;
+    private boolean clientSmartCooling;
+    private boolean clientOnline;
     private double clientVisualTemperature = LargeWorkstationThermal.MIN_TEMPERATURE;
     private float clientFlowPhase;
     private long clientLastRenderNanos;
@@ -214,7 +220,15 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     public boolean isWorking() { return working; }
     public boolean isOverclocked() { return overclocked; }
     public boolean isActiveCooling() { return activeCooling || hasSmartCoolingModule(); }
+    public boolean isRawActiveCooling() { return activeCooling; }
     public boolean isPreheating() { return preheating && !hasSmartCoolingModule(); }
+    public boolean isRawPreheating() { return preheating; }
+    public boolean isSmartCoolingVisual() {
+        return level != null && level.isClientSide ? clientSmartCooling : hasSmartCoolingModule();
+    }
+    public boolean isOnlineVisual() {
+        return level != null && level.isClientSide ? clientOnline : (formed && getMainNode().isActive());
+    }
     public boolean isFePreferred() { return fePreferred; }
     public boolean isOverheated() { return overheated; }
     public double getTemperatureKelvin() { return temperature; }
@@ -1009,18 +1023,28 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             syncBlockState();
         }
 
-        // Stream lightweight temperature/working state to nearby clients for real-time core & border color animation
+        // Stream lightweight temperature/working/thermal-mode/online state to nearby clients for real-time visual effects
         long nowTick = level.getGameTime();
+        boolean smartNow = hasSmartCoolingModule();
+        boolean onlineNow = formed && getMainNode().isActive();
         boolean firstSync = lastVisualSyncTick < 0L || !Double.isFinite(lastSyncedTemperature);
         boolean tempShifted = firstSync || Math.abs(temperature - lastSyncedTemperature) >= 0.12D;
         boolean stateFlipped = overheated != lastSyncedOverheated
             || working != lastSyncedWorking
-            || overclocked != lastSyncedOverclocked;
+            || overclocked != lastSyncedOverclocked
+            || activeCooling != lastSyncedActiveCooling
+            || preheating != lastSyncedPreheating
+            || smartNow != lastSyncedSmartCooling
+            || onlineNow != lastSyncedOnline;
         if (firstSync || ((stateFlipped || tempShifted) && nowTick - lastVisualSyncTick >= 2L)) {
             lastSyncedTemperature = temperature;
             lastSyncedOverheated = overheated;
             lastSyncedWorking = working;
             lastSyncedOverclocked = overclocked;
+            lastSyncedActiveCooling = activeCooling;
+            lastSyncedPreheating = preheating;
+            lastSyncedSmartCooling = smartNow;
+            lastSyncedOnline = onlineNow;
             lastVisualSyncTick = nowTick;
             markForUpdate();
         }
@@ -1702,6 +1726,10 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         data.writeBoolean(working);
         data.writeBoolean(overclocked);
         data.writeBoolean(overheated);
+        data.writeBoolean(activeCooling);
+        data.writeBoolean(preheating);
+        data.writeBoolean(hasSmartCoolingModule());
+        data.writeBoolean(formed && getMainNode().isActive());
         data.writeDouble(temperature);
     }
 
@@ -1713,6 +1741,10 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         this.working = data.readBoolean();
         this.overclocked = data.readBoolean();
         this.overheated = data.readBoolean();
+        this.activeCooling = data.readBoolean();
+        this.preheating = data.readBoolean();
+        this.clientSmartCooling = data.readBoolean();
+        this.clientOnline = data.readBoolean();
         double syncedTemp = data.readDouble();
         if (Double.isFinite(syncedTemp)) {
             this.temperature = syncedTemp;
