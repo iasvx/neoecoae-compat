@@ -38,6 +38,28 @@ ECO_L9_VIOLET  = (156, 94, 232, 255)   # #9C5EE8 ECO L9 core purple
 ECO_L9_PINK    = (216, 134, 255, 255)  # #D886FF ECO L9 core highlight
 ECO_L9_WHITE   = (245, 224, 255, 255)  # #F5E0FF ECO L9 peak glow
 
+# Refined Concept 2D soft low-contrast luxury palette for Mega Workstation
+M_WHITE        = (244, 245, 249, 255)
+M_PORCELAIN    = (231, 233, 239, 255)
+M_PORCELAIN_2  = (224, 227, 234, 255)
+M_CERAMIC_SH   = (211, 214, 224, 255)
+M_SILVER_HI    = (196, 200, 213, 255)
+M_SILVER       = (176, 181, 198, 255)
+M_SLATE_LT     = (150, 156, 176, 255)
+M_SLATE_MID    = (122, 128, 152, 255)
+M_SLATE_DARK   = (94, 100, 124, 255)
+M_INDIGO_SOFT  = (70, 75, 100, 255)
+M_GLASS_HI     = (52, 57, 84, 255)
+M_GLASS_BG     = (42, 46, 70, 255)
+M_LAV_MUTE     = (120, 104, 172, 255)
+M_LAV_SOFT     = (164, 132, 220, 255)
+M_LAV_BRIGHT   = (204, 168, 248, 255)
+M_LAV_GLOW     = (232, 208, 255, 255)
+M_ICE_MUTE     = (84, 138, 184, 255)
+M_ICE_SOFT     = (114, 190, 234, 255)
+M_ICE_BRIGHT   = (164, 230, 255, 255)
+M_ICE_GLOW     = (224, 248, 255, 255)
+
 
 def clamp(v):
     return max(0, min(255, int(v)))
@@ -181,214 +203,222 @@ def make_compact_ctm_tile(mask: int) -> Image.Image:
 # ---------------------------------------------------------------------------
 
 def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
+    """
+    Concept 2D Mega Casing: Soft low-contrast satin porcelain monolith with smooth silver bevel
+    and a calm continuous lavender-to-ice-cyan L9 pinstripe around outer borders.
+    """
     up = bool(mask & 1)
     right = bool(mask & 2)
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    img = Image.new("RGBA", (16, 16), ECO_CERAMIC)
+    img = Image.new("RGBA", (16, 16), M_PORCELAIN)
     px = img.load()
 
-    # Serene satin ECO ceramic plate (matching controller_formed.png large smooth panels!)
+    # Subtle low-contrast satin porcelain weave
     for y in range(16):
         for x in range(16):
-            if (x == 0 and left) or (x == 15 and right) or (y == 0 and up) or (y == 15 and down):
-                px[x, y] = ECO_CERAMIC_SH
-            else:
-                px[x, y] = ECO_CERAMIC
+            px[x, y] = M_PORCELAIN if ((x // 2) + (y // 2)) % 2 == 0 else M_PORCELAIN_2
 
-    # Subtle machined bevel only on standalone unformed block (mask == 0) so single blocks look sleek, not busy!
+    # Whisper-soft internal panel seam on connected edges
+    if up:
+        for x in range(16): px[x, 0] = (220, 223, 232, 255)
+    if left:
+        for y in range(16): px[0, y] = (220, 223, 232, 255)
+
+    # Subtle machined recess on standalone unformed block (mask == 0)
     if mask == 0:
-        for i in range(4, 12):
-            px[i, 4] = ECO_CERAMIC_HI
-            px[4, i] = ECO_CERAMIC_HI
-            px[i, 11] = ECO_SILVER_HI
-            px[11, i] = ECO_SILVER_HI
-        # Small subtle ECO center indent on standalone casing
-        px[7, 7] = ECO_SILVER
-        px[8, 7] = ECO_SILVER
-        px[7, 8] = ECO_SILVER
-        px[8, 8] = ECO_SILVER
+        for i in range(5, 11):
+            px[i, 5] = M_WHITE
+            px[5, i] = M_WHITE
+            px[i, 10] = M_CERAMIC_SH
+            px[10, i] = M_CERAMIC_SH
 
-    # Clean, solid, calm ECO perimeter frame (NO zebra stripes / NO noisy dots!):
-    # px 0: smooth porcelain outer rim (#F2F2F2 top/left, #D5D6DC bottom/right)
-    # px 1: smooth steel structural trim (#878FA5 / #787E97)
-    # px 2: smooth solid dark-indigo recessed trim (#413F54)
-    # px 3: subtle silver highlight transition (#BFC1CD)
     x0 = 0 if left else 2
     x1 = 15 if right else 13
     y0 = 0 if up else 2
     y1 = 15 if down else 13
 
+    def trim_col(pos: int):
+        t = 0.5 + 0.5 * math.sin(pos * math.pi / 8.0)
+        return blend(M_LAV_SOFT, M_ICE_SOFT, t * 0.55)
+
     if not up:
         for x in range(16):
-            px[x, 0] = ECO_WHITE
-            px[x, 1] = ECO_STEEL_DARK
+            px[x, 0] = M_WHITE
+            px[x, 1] = M_SILVER_HI
             if x0 <= x <= x1:
-                px[x, 2] = ECO_INDIGO
-                px[x, 3] = ECO_SILVER_HI
+                px[x, 2] = M_SLATE_MID
+                px[x, 3] = trim_col(x)
+                px[x, 4] = M_CERAMIC_SH
     if not down:
         for x in range(16):
-            px[x, 15] = ECO_CERAMIC_SH
-            px[x, 14] = ECO_STEEL_DEEP
+            px[x, 15] = M_SILVER
+            px[x, 14] = M_SLATE_LT
             if x0 <= x <= x1:
-                px[x, 13] = ECO_INDIGO
-                px[x, 12] = ECO_SILVER_HI
+                px[x, 13] = M_SLATE_MID
+                px[x, 12] = trim_col(x)
+                px[x, 11] = M_CERAMIC_SH
     if not left:
         for y in range(16):
-            px[0, y] = ECO_WHITE
-            px[1, y] = ECO_STEEL_DARK
+            px[0, y] = M_WHITE
+            px[1, y] = M_SILVER_HI
             if y0 <= y <= y1:
-                px[2, y] = ECO_INDIGO
-                px[3, y] = ECO_SILVER_HI
+                px[2, y] = M_SLATE_MID
+                px[3, y] = trim_col(y)
+                px[4, y] = M_CERAMIC_SH
     if not right:
         for y in range(16):
-            px[15, y] = ECO_CERAMIC_SH
-            px[14, y] = ECO_STEEL_DEEP
+            px[15, y] = M_SILVER
+            px[14, y] = M_SLATE_LT
             if y0 <= y <= y1:
-                px[13, y] = ECO_INDIGO
-                px[12, y] = ECO_SILVER_HI
+                px[13, y] = M_SLATE_MID
+                px[12, y] = trim_col(y)
+                px[11, y] = M_CERAMIC_SH
 
-    # Clean chamfered ECO corners with one subtle L9 violet accent dot
+    # Smooth chamfered silver corners with soft ice-lavender accent
     for cond, ox, oy in [
         (not up and not left, 0, 0),
-        (not up and not right, 13, 0),
-        (not down and not left, 0, 13),
-        (not down and not right, 13, 13),
+        (not up and not right, 1, 0),
+        (not down and not left, 0, 1),
+        (not down and not right, 1, 1),
     ]:
         if cond:
-            cx = 0 if ox == 0 else 15
-            cy = 0 if oy == 0 else 15
-            ix = 1 if ox == 0 else 14
-            iy = 1 if oy == 0 else 14
-            jx = 2 if ox == 0 else 13
-            jy = 2 if oy == 0 else 13
-            px[cx, cy] = ECO_SILVER
-            px[ix, cy] = ECO_WHITE
-            px[cx, iy] = ECO_WHITE
-            px[ix, iy] = ECO_INDIGO_DK
-            px[jx, iy] = ECO_STEEL_DARK
-            px[ix, jy] = ECO_STEEL_DARK
-            px[jx, jy] = ECO_L9_VIOLET
+            xs = [0, 1, 2, 3, 4] if ox == 0 else [15, 14, 13, 12, 11]
+            ys = [0, 1, 2, 3, 4] if oy == 0 else [15, 14, 13, 12, 11]
+            px[xs[0], ys[0]] = M_SILVER
+            px[xs[1], ys[1]] = M_SLATE_LT
+            px[xs[2], ys[2]] = M_SLATE_DARK
+            px[xs[3], ys[3]] = M_ICE_BRIGHT
+            px[xs[4], ys[3]] = M_CERAMIC_SH
+            px[xs[3], ys[4]] = M_CERAMIC_SH
 
     return img
 
 
-def make_mega_core_ctm_tile(mask: int) -> Image.Image:
+def _build_flowing_core_stream_tile() -> Image.Image:
+    """Seamlessly tileable 16x16 rightward-flowing quantum plasma & diamond crystal stream."""
+    tile = Image.new("RGBA", (16, 16), M_GLASS_BG)
+    px = tile.load()
+
+    # Twilight-indigo glass with rightward chevron striations
+    for y in range(16):
+        for x in range(16):
+            dist_mid = abs(y - 7.5)
+            chev = (x - int(dist_mid * 0.9)) % 8
+            px[x, y] = M_GLASS_HI if chev in (0, 1) else M_GLASS_BG
+
+    # Dual continuous lavender/ice quantum flux rails
+    for x in range(16):
+        flow = 0.5 + 0.5 * math.sin((x / 16.0) * 2.0 * math.pi)
+        px[x, 4]  = blend(M_GLASS_BG, M_LAV_MUTE, 0.25 + 0.30 * flow)
+        px[x, 5]  = blend(M_LAV_MUTE, M_LAV_BRIGHT, 0.30 + 0.55 * flow)
+        px[x, 6]  = blend(M_LAV_SOFT, M_LAV_GLOW, 0.25 + 0.65 * flow)
+        px[x, 7]  = blend(M_INDIGO_SOFT, M_ICE_BRIGHT, 0.25 + 0.55 * flow)
+        px[x, 8]  = blend(M_INDIGO_SOFT, M_ICE_BRIGHT, 0.25 + 0.55 * flow)
+        px[x, 9]  = blend(M_ICE_SOFT, M_ICE_GLOW, 0.25 + 0.65 * flow)
+        px[x, 10] = blend(M_ICE_MUTE, M_ICE_BRIGHT, 0.30 + 0.55 * flow)
+        px[x, 11] = blend(M_GLASS_BG, M_ICE_MUTE, 0.25 + 0.30 * flow)
+
+    # Rightward directional energy chevrons `>>` between diamond nodes
+    for ox, col in [(0, M_ICE_BRIGHT), (1, M_LAV_BRIGHT), (2, M_ICE_SOFT)]:
+        px[(ox + 0) % 16, 5]  = blend(px[(ox + 0) % 16, 5], col, 0.65)
+        px[(ox + 1) % 16, 6]  = blend(px[(ox + 1) % 16, 6], M_ICE_GLOW, 0.80)
+        px[(ox + 2) % 16, 7]  = blend(px[(ox + 2) % 16, 7], M_WHITE, 0.75)
+        px[(ox + 2) % 16, 8]  = blend(px[(ox + 2) % 16, 8], M_WHITE, 0.75)
+        px[(ox + 1) % 16, 9]  = blend(px[(ox + 1) % 16, 9], M_ICE_GLOW, 0.80)
+        px[(ox + 0) % 16, 10] = blend(px[(ox + 0) % 16, 10], col, 0.65)
+
+    # Sculpted diamond crystal node centered at x = 8..9
+    for dy in range(-3, 4):
+        span = 3 - abs(dy)
+        for dx in range(-span, span + 1):
+            dist = abs(dx) + abs(dy)
+            if dist == 0:   c = M_WHITE
+            elif dist == 1: c = M_ICE_GLOW
+            elif dist == 2: c = M_LAV_BRIGHT
+            else:           c = M_LAV_SOFT
+            px[(8 + dx) % 16, 7 + dy] = c
+            px[(9 + dx) % 16, 8 + dy] = c
+
+    return tile
+
+
+_MEGA_FLOW_STREAM = _build_flowing_core_stream_tile()
+
+
+def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0) -> Image.Image:
     """
-    Superconducting Matrix Core 16-state CTM inspired by ECO's L9 Parallel Core:
-    Bold stepped recessed housing with clear cyan/indigo docking couplers on outer edges
-    so the Core chamber visibly locks into the surrounding smooth Mega Casings!
+    Concept 2D Superconducting Matrix Core 16-state CTM:
+    Stationary smooth slate/silver window bezel framing a continuous rightward-flowing
+    quantum energy stream (scroll_x = 0 for idle, 0..15 vertical strip for animated working state).
     """
     up = bool(mask & 1)
     right = bool(mask & 2)
     down = bool(mask & 4)
     left = bool(mask & 8)
 
-    img = Image.new("RGBA", (16, 16), ECO_NAVY)
+    img = Image.new("RGBA", (16, 16), M_GLASS_BG)
+    src = _MEGA_FLOW_STREAM.load()
     px = img.load()
 
-    # Diagonal ECO indigo-navy glass backing
+    # Copy rightward-scrolled interior (dst[x] = src[(x - scroll_x) % 16])
     for y in range(16):
         for x in range(16):
-            stripe = ((x + y) // 2) % 2
-            px[x, y] = ECO_NAVY_HI if stripe == 0 else ECO_NAVY
+            px[x, y] = src[(x - scroll_x) % 16, y]
 
-    # Continuous glowing superconducting flux rails between connected core blocks
-    if left or right:
-        x_start = 0 if left else 3
-        x_end = 15 if right else 12
-        for x in range(x_start, x_end + 1):
-            px[x, 6] = ECO_INDIGO_MID
-            px[x, 9] = ECO_INDIGO_MID
-            px[x, 7] = ECO_BLUE
-            px[x, 8] = ECO_CYAN
-
-    if up or down:
-        y_start = 0 if up else 3
-        y_end = 15 if down else 12
-        for y in range(y_start, y_end + 1):
-            px[6, y] = ECO_INDIGO_MID
-            px[9, y] = ECO_INDIGO_MID
-            px[7, y] = ECO_BLUE
-            px[8, y] = ECO_CYAN
-
-    # Authentic ECO L9 interlocking cross / ring parallel-core emblem in the center (4..11)
-    d = ImageDraw.Draw(img)
-    d.rectangle([5, 3, 10, 12], fill=ECO_INDIGO_DK)
-    d.rectangle([3, 5, 12, 10], fill=ECO_INDIGO_DK)
-    d.rectangle([6, 4, 9, 11], outline=ECO_L9_VIOLET)
-    d.rectangle([4, 6, 11, 9], outline=ECO_L9_PINK)
-    px[6, 6] = ECO_L9_WHITE
-    px[9, 9] = ECO_L9_WHITE
-    px[9, 6] = ECO_CYAN_HI
-    px[6, 9] = ECO_CYAN_HI
-    px[7, 7] = ECO_CYAN_HI
-    px[8, 7] = ECO_L9_WHITE
-    px[7, 8] = ECO_L9_WHITE
-    px[8, 8] = ECO_CYAN_HI
-
-    # Smooth chamfered aerospace bezel transitioning monotonically from Mega Casing ceramic -> titanium -> indigo glass!
-    # Monotonic luminance ramp across seam: Casing(214->186->150) | Core(122->88->65->36 navy)
-    # Centered 2px cyan/blue energy conduit bridges directly into the core rails.
+    # Stationary monotonic slate bevel meeting Mega Casing dock collar smoothly
     if not up:
         for x in range(16):
-            px[x, 0] = ECO_CYAN if (7 <= x <= 8) else ECO_STEEL_DARK
-            px[x, 1] = ECO_BLUE if (7 <= x <= 8) else ECO_INDIGO_MID
-            px[x, 2] = ECO_INDIGO_MID if (7 <= x <= 8) else ECO_INDIGO
+            px[x, 0] = M_SLATE_MID
+            px[x, 1] = M_SLATE_DARK
+            px[x, 2] = M_INDIGO_SOFT
+        px[7, 0] = M_ICE_SOFT; px[8, 0] = M_ICE_SOFT
+        px[7, 1] = M_ICE_MUTE; px[8, 1] = M_ICE_MUTE
     if not down:
         for x in range(16):
-            px[x, 15] = ECO_CYAN if (7 <= x <= 8) else ECO_STEEL_DEEP
-            px[x, 14] = ECO_BLUE if (7 <= x <= 8) else ECO_INDIGO_MID
-            px[x, 13] = ECO_INDIGO_MID if (7 <= x <= 8) else ECO_INDIGO
+            px[x, 15] = M_SLATE_MID
+            px[x, 14] = M_SLATE_DARK
+            px[x, 13] = M_INDIGO_SOFT
+        px[7, 15] = M_ICE_SOFT; px[8, 15] = M_ICE_SOFT
+        px[7, 14] = M_ICE_MUTE; px[8, 14] = M_ICE_MUTE
     if not left:
         for y in range(16):
-            px[0, y] = ECO_CYAN if (7 <= y <= 8) else ECO_STEEL_DARK
-            px[1, y] = ECO_BLUE if (7 <= y <= 8) else ECO_INDIGO_MID
-            px[2, y] = ECO_INDIGO_MID if (7 <= y <= 8) else ECO_INDIGO
+            px[0, y] = M_SLATE_MID
+            px[1, y] = M_SLATE_DARK
+            px[2, y] = M_INDIGO_SOFT
     if not right:
         for y in range(16):
-            px[15, y] = ECO_CYAN if (7 <= y <= 8) else ECO_STEEL_DEEP
-            px[14, y] = ECO_BLUE if (7 <= y <= 8) else ECO_INDIGO_MID
-            px[13, y] = ECO_INDIGO_MID if (7 <= y <= 8) else ECO_INDIGO
-
-    # Softly blended corner transitions on outer core corners
-    for cond, cx, cy, ix, iy in [
-        (not up and not left, 0, 0, 1, 1),
-        (not up and not right, 15, 0, 14, 1),
-        (not down and not left, 0, 15, 1, 14),
-        (not down and not right, 15, 15, 14, 14),
-    ]:
-        if cond:
-            px[cx, cy] = ECO_STEEL_MID
-            px[ix, iy] = ECO_STEEL_DARK
+            px[15, y] = M_SLATE_MID
+            px[14, y] = M_SLATE_DARK
+            px[13, y] = M_INDIGO_SOFT
 
     return img
 
 
+def make_mega_core_working_anim(mask: int) -> Image.Image:
+    """Creates a 16x256 vertical 16-frame animated strip scrolling continuously left -> right."""
+    strip = Image.new("RGBA", (16, 16 * 16), (0, 0, 0, 0))
+    for frame in range(16):
+        strip.paste(make_mega_core_ctm_tile(mask, scroll_x=frame), (0, frame * 16))
+    return strip
+
+
 def make_mega_core_dock_overlays():
     """
-    Smooth flush chamfered transition collar rendered on Mega Casings ONLY on edges
-    directly touching a Mega Superconducting Core. Creates a continuous satin ceramic
-    -> brushed silver -> titanium ramp straight into the Core bezel with a subtle cyan bridge.
+    Smooth 3-px low-contrast chamfered transition collar rendered on Mega Casings ONLY on edges
+    directly touching a Mega Superconducting Core.
     """
     up_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     px = up_img.load()
     for x in range(16):
-        px[x, 0] = ECO_STEEL_MID
-        px[x, 1] = ECO_SILVER
-        px[x, 2] = ECO_CERAMIC_SH
-    # Subtle flush cyan/silver energy conduit in center (6..9) feeding the Core's center rail
-    px[6, 0] = ECO_STEEL_DARK
-    px[9, 0] = ECO_STEEL_DARK
-    px[7, 0] = ECO_CYAN
-    px[8, 0] = ECO_CYAN
-    px[7, 1] = ECO_BLUE
-    px[8, 1] = ECO_BLUE
-    px[6, 1] = ECO_STEEL_MID
-    px[9, 1] = ECO_STEEL_MID
-    px[7, 2] = ECO_SILVER
-    px[8, 2] = ECO_SILVER
+        px[x, 0] = M_SLATE_LT
+        px[x, 1] = M_SILVER_HI
+        px[x, 2] = M_CERAMIC_SH
+    px[7, 0] = M_ICE_SOFT
+    px[8, 0] = M_ICE_SOFT
+    px[7, 1] = blend(M_SILVER_HI, M_ICE_SOFT, 0.45)
+    px[8, 1] = blend(M_SILVER_HI, M_ICE_SOFT, 0.45)
 
     up_img.save(CTM_DIR / "overlay_mega_dock_up.png")
     up_img.transpose(Image.ROTATE_270).save(CTM_DIR / "overlay_mega_dock_right.png")
@@ -458,29 +488,59 @@ def make_functional_overlays():
     d.point((6, 9), fill=ECO_STEEL_MID)
     cl.save(CTM_DIR / "overlay_compact_front_lower.png")
 
-    # 3. Mega Controller Crown Command Screen (authentic ECO indigo diagonal LCD + cyan/L9 telemetry!)
+    # 3. Mega Controller Wrap-Around Panoramic Visor (Front + Top seamless bridge!)
     for working in (False, True):
+        # 3a. Front panoramic visor (wide Concept-1 silhouette in soft Concept-2D slate/lavender/ice)
         img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        px = img.load()
         d = ImageDraw.Draw(img)
-        # Clean ceramic-white & steel bezel
-        d.rectangle([3, 3, 12, 12], fill=ECO_STEEL_DARK)
-        d.line([(3, 3), (12, 3)], fill=ECO_WHITE)
-        d.line([(3, 3), (3, 12)], fill=ECO_WHITE)
-        draw_eco_diagonal_screen(img, 4, 4, 11, 11)
-        # Corner white pixel tabs (classic ECO screen corners)
-        for gx, gy in [(4, 4), (11, 4), (4, 11), (11, 11)]:
-            d.point((gx, gy), fill=ECO_SILVER)
-        # Center ECO-style interlocking diamond/square waveform
-        c_outer = ECO_L9_PINK if working else ECO_L9_VIOLET
-        c_inner = ECO_CYAN_HI if working else ECO_BLUE
-        d.rectangle([5, 5, 10, 10], outline=c_outer)
-        d.rectangle([6, 6, 9, 9], fill=c_inner)
-        d.rectangle([7, 7, 8, 8], fill=ECO_WHITE if working else ECO_CYAN)
-        if working:
-            d.line([(5, 4), (10, 4)], fill=ECO_CYAN_HI)
-            d.line([(5, 11), (10, 11)], fill=ECO_L9_PINK)
+        # Top crest wrap cap (y = 0..3) linking seamlessly over the edge to the top face!
+        d.rectangle([2, 0, 13, 3], fill=M_SLATE_MID)
+        d.rectangle([3, 0, 12, 3], fill=M_SLATE_DARK)
+        d.rectangle([4, 0, 11, 2], fill=M_INDIGO_SOFT)
+        d.line([(5, 0), (10, 0)], fill=M_LAV_GLOW if working else M_LAV_SOFT)
+        d.line([(6, 1), (9, 1)], fill=M_ICE_GLOW if working else M_ICE_SOFT)
+
+        # Wide visor body (x = 1..14, y = 3..14)
+        d.rectangle([1, 3, 14, 14], fill=M_SLATE_MID)
+        d.line([(1, 3), (14, 3)], fill=M_SILVER_HI)
+        d.rectangle([2, 4, 13, 13], fill=M_INDIGO_SOFT)
+        d.rectangle([3, 5, 12, 11], fill=M_GLASS_BG)
+        d.rectangle([4, 6, 11, 10], outline=M_LAV_BRIGHT if working else M_LAV_SOFT)
+        d.rectangle([5, 7, 10, 9], fill=M_GLASS_HI)
+        d.rectangle([6, 7, 9, 9], fill=M_ICE_GLOW if working else M_ICE_BRIGHT)
+        d.rectangle([7, 8, 8, 8], fill=M_WHITE if working else M_ICE_GLOW)
+
+        # Chin status pips + vertical energy conduit straight down into front core
+        px[3, 12] = M_ICE_BRIGHT if working else M_ICE_SOFT
+        px[5, 12] = M_LAV_GLOW if working else M_LAV_SOFT
+        px[10, 12] = M_LAV_GLOW if working else M_LAV_SOFT
+        px[12, 12] = M_ICE_BRIGHT if working else M_ICE_SOFT
+        bridge = M_ICE_BRIGHT if working else M_ICE_SOFT
+        d.line([(7, 13), (8, 13)], fill=bridge)
+        d.line([(7, 14), (8, 14)], fill=bridge)
+        d.line([(7, 15), (8, 15)], fill=bridge)
         name = "overlay_mega_controller_working.png" if working else "overlay_mega_controller_idle.png"
         img.save(CTM_DIR / name)
+
+        # 3b. Top dorsal bridge (canonical NORTH-facing: front visor crest at y = 0, conduit to top core at y = 15)
+        top_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        td = ImageDraw.Draw(top_img)
+        td.rectangle([2, 0, 13, 9], fill=M_SLATE_MID)
+        td.rectangle([3, 0, 12, 8], fill=M_SLATE_DARK)
+        td.rectangle([4, 0, 11, 7], fill=M_INDIGO_SOFT)
+        td.rectangle([5, 2, 10, 6], fill=M_GLASS_BG)
+        td.line([(5, 0), (10, 0)], fill=M_LAV_GLOW if working else M_LAV_SOFT)
+        td.line([(6, 1), (9, 1)], fill=M_ICE_GLOW if working else M_ICE_SOFT)
+        td.rectangle([6, 3, 9, 5], fill=M_LAV_BRIGHT if working else M_LAV_SOFT)
+        td.line([(7, 4), (8, 4)], fill=M_WHITE if working else M_ICE_GLOW)
+        # Dorsal conduit reaching smoothly back into the top 3-wide core spine at y = 15
+        td.rectangle([5, 9, 10, 15], fill=M_SILVER_HI)
+        td.rectangle([6, 9, 9, 15], fill=M_SLATE_MID)
+        td.line([(7, 7), (7, 15)], fill=bridge)
+        td.line([(8, 7), (8, 15)], fill=bridge)
+        top_name = "overlay_mega_controller_top_working.png" if working else "overlay_mega_controller_top_idle.png"
+        top_img.save(CTM_DIR / top_name)
 
     # 4. Compact & Mega Pattern Bus Faceplates (authentic ECO pattern_bus_formed.png notched white microchip!)
     for is_mega in (False, True):
@@ -581,10 +641,13 @@ def generate_standalone_block_textures():
 
 
 def generate_ctm_sets():
+    mcmeta_text = '{\n  "animation": {\n    "frametime": 1\n  }\n}\n'
     for m in range(16):
         make_compact_ctm_tile(m).save(CTM_DIR / f"compact_casing_{m}.png")
         make_mega_casing_ctm_tile(m).save(CTM_DIR / f"mega_casing_{m}.png")
-        make_mega_core_ctm_tile(m).save(CTM_DIR / f"mega_core_{m}.png")
+        make_mega_core_ctm_tile(m, scroll_x=0).save(CTM_DIR / f"mega_core_{m}.png")
+        make_mega_core_working_anim(m).save(CTM_DIR / f"mega_core_working_{m}.png")
+        (CTM_DIR / f"mega_core_working_{m}.png.mcmeta").write_text(mcmeta_text, encoding="utf-8")
     make_mega_core_dock_overlays()
     make_functional_overlays()
     generate_standalone_block_textures()

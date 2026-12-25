@@ -9,7 +9,8 @@
     "SmartCoolingInputHatchMixin",
     "SmartCoolingModuleUIMixin",
     "ECOExternalProviderBlockingMixin",
-    "LargeWorkstationRecipeSourcesMixin"
+    "LargeWorkstationRecipeSourcesMixin",
+    "NEMultiBlocksMixin"
   ],
   "client": [
     "LargeWorkstationRecipeDisplayMixin",

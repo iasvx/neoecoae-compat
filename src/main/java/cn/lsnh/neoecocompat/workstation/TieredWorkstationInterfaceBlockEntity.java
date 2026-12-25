@@ -21,6 +21,8 @@ import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.menu.ISubMenu;
 import appeng.menu.MenuOpener;
+import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.lsnh.neoecocompat.ModMenus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -174,11 +176,48 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
         return AEItemKey.of(getBlockState().getBlock().asItem());
     }
 
+    public void onControllerModuleChanged() {
+        if (level != null && !level.isClientSide) {
+            saveChanges();
+            provider.updatePatterns();
+            ICraftingProvider.requestUpdate(getMainNode());
+            markForUpdate();
+        }
+    }
+
+    public static ECOWorkstationModules.Module resolveCompactTerminalModule(ItemStack cardStack) {
+        if (cardStack == null || cardStack.isEmpty() || !LargeWorkstationModule.isUpgradeCard(cardStack)) {
+            return ECOWorkstationModules.builtin(LargeWorkstationModule.REGULAR);
+        }
+        return ECOWorkstationModules.fromCard(cardStack);
+    }
+
+    private ECOWorkstationModules.Module installedCompactModule() {
+        var ctrl = controller();
+        if (ctrl == null) {
+            return ECOWorkstationModules.builtin(LargeWorkstationModule.REGULAR);
+        }
+        return resolveCompactTerminalModule(ctrl.getModuleInventory().getStackInSlot(0));
+    }
+
+    @Override
     public PatternContainerGroup getTerminalGroup() {
-        Component name = hasCustomName()
+        Component baseName = hasCustomName()
             ? getCustomName()
             : Component.translatable(getBlockState().getBlock().getDescriptionId());
-        return new PatternContainerGroup(getTerminalIcon(), name, List.of());
+        if (tier == WorkstationTier.COMPACT) {
+            ECOWorkstationModules.Module module = installedCompactModule();
+            Component label = Component.empty()
+                .append(module.shortTitle())
+                .append(" · ")
+                .append(baseName);
+            return new PatternContainerGroup(
+                getTerminalIcon(),
+                label,
+                List.of(Component.translatable("gui.neoecoae.workstation.module_current", module.title()))
+            );
+        }
+        return new PatternContainerGroup(getTerminalIcon(), baseName, List.of());
     }
 
     @Override

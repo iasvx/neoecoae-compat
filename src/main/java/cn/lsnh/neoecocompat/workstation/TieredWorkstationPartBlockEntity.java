@@ -65,6 +65,9 @@ public class TieredWorkstationPartBlockEntity extends AENetworkedBlockEntity {
                 BlockState next = state
                     .setValue(TieredWorkstationPartBlock.FORMED, controllerPos != null)
                     .setValue(TieredWorkstationPartBlock.POWER_PORT, false);
+                if (next.hasProperty(TieredWorkstationPartBlock.WORKING) && controllerPos == null) {
+                    next = next.setValue(TieredWorkstationPartBlock.WORKING, false);
+                }
                 if (next != state) {
                     level.setBlock(worldPosition, next, Block.UPDATE_CLIENTS);
                 }
@@ -74,6 +77,17 @@ public class TieredWorkstationPartBlockEntity extends AENetworkedBlockEntity {
                     onGridConnectableSidesChanged();
                 }
                 markForUpdate();
+            }
+        }
+    }
+
+    public void setWorkingState(boolean working) {
+        if (level == null || level.isClientSide) return;
+        BlockState state = getBlockState();
+        if (state.hasProperty(TieredWorkstationPartBlock.WORKING)) {
+            boolean target = controllerPos != null && working;
+            if (state.getValue(TieredWorkstationPartBlock.WORKING) != target) {
+                level.setBlock(worldPosition, state.setValue(TieredWorkstationPartBlock.WORKING, target), Block.UPDATE_CLIENTS);
             }
         }
     }

@@ -174,6 +174,9 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 setChanged();
                 wakeGrid();
                 markForUpdate();
+                for (var iface : getInterfaceEntities()) {
+                    iface.onControllerModuleChanged();
+                }
             }
         };
 
@@ -588,11 +591,21 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         BlockState state = level.getBlockState(worldPosition);
         if (!state.is(getBlockState().getBlock())) return;
         if (state.hasProperty(TieredWorkstationBlock.FORMED) && state.hasProperty(TieredWorkstationBlock.WORKING)) {
+            boolean activeWorking = formed && working;
             BlockState next = state
                 .setValue(TieredWorkstationBlock.FORMED, formed)
-                .setValue(TieredWorkstationBlock.WORKING, formed && working);
+                .setValue(TieredWorkstationBlock.WORKING, activeWorking);
             if (next != state) {
                 level.setBlock(worldPosition, next, Block.UPDATE_CLIENTS);
+            }
+            if (tier == WorkstationTier.MEGA && !memberPositions.isEmpty()) {
+                for (BlockPos pos : memberPositions) {
+                    if (pos.equals(worldPosition) || !level.hasChunkAt(pos)) continue;
+                    if (level.getBlockState(pos).is(cn.lsnh.neoecocompat.ModBlocks.MEGA_CORE.get())
+                        && level.getBlockEntity(pos) instanceof TieredWorkstationPartBlockEntity corePart) {
+                        corePart.setWorkingState(activeWorking);
+                    }
+                }
             }
         }
     }

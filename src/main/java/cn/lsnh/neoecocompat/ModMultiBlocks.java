@@ -34,24 +34,43 @@ public final class ModMultiBlocks {
     private static MultiBlockDefinition megaSmartCoolingDefinition;
     private static MultiBlockDefinition megaDualBusDefinition;
     private static MultiBlockDefinition megaDualBusSmartCoolingDefinition;
+    private static boolean addedToEcoDefinitions;
 
     private ModMultiBlocks() {}
 
-    public static synchronized void registerDefinitions() {
-        if (compactDefinition == null) {
-            compactDefinition = buildCompact(false);
-            NEMultiBlocks.DEFINITIONS.add(compactDefinition);
-        }
-        if (megaDefinition == null) {
-            megaDefinition = buildMega(false, false);
-            NEMultiBlocks.DEFINITIONS.add(megaDefinition);
+    /**
+     * Appends Compact and Mega definitions into NeoECOAE's multiblock definition list.
+     * Invoked lazily at the tail of {@code NEMultiBlocks.<clinit>} so we never trigger
+     * {@code NEMultiBlocks} class initialization before {@code NEConfig} has loaded.
+     */
+    public static synchronized void registerInto(List<MultiBlockDefinition> target) {
+        ensureBuilt();
+        if (!addedToEcoDefinitions) {
+            if (!target.contains(compactDefinition)) {
+                target.add(compactDefinition);
+            }
+            if (!target.contains(megaDefinition)) {
+                target.add(megaDefinition);
+            }
+            addedToEcoDefinitions = true;
         }
     }
 
-    public static MultiBlockDefinition forTier(WorkstationTier tier) {
-        if (compactDefinition == null || megaDefinition == null) {
-            registerDefinitions();
+    public static synchronized void registerDefinitions() {
+        registerInto(NEMultiBlocks.DEFINITIONS);
+    }
+
+    private static void ensureBuilt() {
+        if (compactDefinition == null) {
+            compactDefinition = buildCompact(false);
         }
+        if (megaDefinition == null) {
+            megaDefinition = buildMega(false, false);
+        }
+    }
+
+    public static synchronized MultiBlockDefinition forTier(WorkstationTier tier) {
+        ensureBuilt();
         return tier == WorkstationTier.COMPACT ? compactDefinition : megaDefinition;
     }
 
@@ -64,7 +83,7 @@ public final class ModMultiBlocks {
         boolean smartCooling,
         boolean dualBus
     ) {
-        registerDefinitions();
+        ensureBuilt();
         if (tier == WorkstationTier.COMPACT) {
             if (!smartCooling) return compactDefinition;
             if (compactSmartCoolingDefinition == null) {

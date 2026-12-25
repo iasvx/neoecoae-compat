@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 public class TieredWorkstationPartBlock extends Block implements EntityBlock {
     public static final BooleanProperty FORMED = BooleanProperty.create("formed");
     public static final BooleanProperty POWER_PORT = BooleanProperty.create("power_port");
+    public static final BooleanProperty WORKING = BooleanProperty.create("working");
 
     private final WorkstationTier tier;
     private final boolean core;
@@ -25,7 +26,8 @@ public class TieredWorkstationPartBlock extends Block implements EntityBlock {
         this.core = core;
         registerDefaultState(stateDefinition.any()
             .setValue(FORMED, false)
-            .setValue(POWER_PORT, false));
+            .setValue(POWER_PORT, false)
+            .setValue(WORKING, false));
     }
 
     public WorkstationTier getTier() { return tier; }
@@ -33,7 +35,7 @@ public class TieredWorkstationPartBlock extends Block implements EntityBlock {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FORMED, POWER_PORT);
+        builder.add(FORMED, POWER_PORT, WORKING);
     }
 
     @Override

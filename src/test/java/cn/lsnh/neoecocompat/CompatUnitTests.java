@@ -579,10 +579,44 @@ class CompatUnitTests {
             assertTrue(BuiltInRegistries.ITEM.containsKey(blockHolder.getId()), "Missing block item: " + blockHolder.getId());
         }
 
-        // MultiBlockDefinitions register cleanly for JEI / auto-build
+        // Simulate ModConfig.Type.SERVER loading NEConfig before NEMultiBlocks.<clinit> runs.
+        // If NeoEcoCompat.commonSetup had prematurely touched NEMultiBlocks, these static fields
+        // would already be frozen at -4 (0 - 4 -> JEI "5-0") instead of 11 (15 - 4 -> JEI "5-15")!
+        cn.dancingsnow.neoecoae.config.NEConfig.storageSystemMaxLength = 15;
+        cn.dancingsnow.neoecoae.config.NEConfig.craftingSystemMaxLength = 15;
+        cn.dancingsnow.neoecoae.config.NEConfig.computationSystemMaxLength = 15;
+        assertEquals(11, cn.dancingsnow.neoecoae.all.NEMultiBlocks.STORAGE_SYSTEM_L4.getExpandMax(),
+            "ECO Storage System expandMax must be 11 (5-15), not frozen at -4 (5-0) by premature init");
+        assertEquals(11, cn.dancingsnow.neoecoae.all.NEMultiBlocks.CRAFTING_SYSTEM_L4.getExpandMax(),
+            "ECO Crafting System expandMax must be 11 (5-15), not frozen at -4 (5-0) by premature init");
+        assertEquals(11, cn.dancingsnow.neoecoae.all.NEMultiBlocks.COMPUTATION_SYSTEM_L4.getExpandMax(),
+            "ECO Computation System expandMax must be 11 (5-15), not frozen at -4 (5-0) by premature init");
         ModMultiBlocks.registerDefinitions();
         assertNotNull(ModMultiBlocks.forTier(WorkstationTier.COMPACT));
         assertNotNull(ModMultiBlocks.forTier(WorkstationTier.MEGA));
+        long compactDefs = cn.dancingsnow.neoecoae.all.NEMultiBlocks.DEFINITIONS.stream()
+            .filter(d -> d.getOwner().value() == ModBlocks.COMPACT_CONTROLLER.get()).count();
+        long megaDefs = cn.dancingsnow.neoecoae.all.NEMultiBlocks.DEFINITIONS.stream()
+            .filter(d -> d.getOwner().value() == ModBlocks.MEGA_CONTROLLER.get()).count();
+        assertEquals(1L, compactDefs, "Compact definition should appear exactly once in NEMultiBlocks.DEFINITIONS");
+        assertEquals(1L, megaDefs, "Mega definition should appear exactly once in NEMultiBlocks.DEFINITIONS");
+
+        // Verify Compact Pattern Bus auto-naming module resolution (REGULAR / EIO / MEK)
+        assertEquals(
+            ECOWorkstationModules.builtin(LargeWorkstationModule.REGULAR).id(),
+            cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlockEntity
+                .resolveCompactTerminalModule(ItemStack.EMPTY).id()
+        );
+        assertEquals(
+            EnderIOWorkstationCompat.MODULE_ID,
+            cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlockEntity
+                .resolveCompactTerminalModule(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.ENDERIO_CARD_ID))).id()
+        );
+        assertEquals(
+            MekanismWorkstationCompat.MODULE_ID,
+            cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlockEntity
+                .resolveCompactTerminalModule(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.MEKANISM_CARD_ID))).id()
+        );
 
         // Verify all 5 Compact shaped crafting recipes decode cleanly against real registries
         var ops = registries().createSerializationContext(JsonOps.INSTANCE);

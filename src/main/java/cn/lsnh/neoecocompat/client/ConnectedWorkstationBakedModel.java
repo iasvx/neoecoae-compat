@@ -45,7 +45,8 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
     public enum HullSet {
         COMPACT("compact_casing"),
         MEGA("mega_casing"),
-        MEGA_CORE("mega_core");
+        MEGA_CORE("mega_core"),
+        MEGA_CORE_WORKING("mega_core_working");
 
         final ResourceLocation[] spriteIds = new ResourceLocation[16];
 
@@ -79,10 +80,12 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
 
     private static final ResourceLocation COMPACT_FRONT_UPPER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_upper");
     private static final ResourceLocation COMPACT_FRONT_LOWER_ID = NeoEcoCompat.id("block/ctm/overlay_compact_front_lower");
-    private static final ResourceLocation MEGA_CORE_DOCK_UP_ID     = NeoEcoCompat.id("block/ctm/overlay_mega_dock_up");
-    private static final ResourceLocation MEGA_CORE_DOCK_RIGHT_ID  = NeoEcoCompat.id("block/ctm/overlay_mega_dock_right");
-    private static final ResourceLocation MEGA_CORE_DOCK_DOWN_ID   = NeoEcoCompat.id("block/ctm/overlay_mega_dock_down");
-    private static final ResourceLocation MEGA_CORE_DOCK_LEFT_ID   = NeoEcoCompat.id("block/ctm/overlay_mega_dock_left");
+    private static final ResourceLocation MEGA_CORE_DOCK_UP_ID       = NeoEcoCompat.id("block/ctm/overlay_mega_dock_up");
+    private static final ResourceLocation MEGA_CORE_DOCK_RIGHT_ID    = NeoEcoCompat.id("block/ctm/overlay_mega_dock_right");
+    private static final ResourceLocation MEGA_CORE_DOCK_DOWN_ID     = NeoEcoCompat.id("block/ctm/overlay_mega_dock_down");
+    private static final ResourceLocation MEGA_CORE_DOCK_LEFT_ID     = NeoEcoCompat.id("block/ctm/overlay_mega_dock_left");
+    private static final ResourceLocation MEGA_CTRL_TOP_IDLE_ID      = NeoEcoCompat.id("block/ctm/overlay_mega_controller_top_idle");
+    private static final ResourceLocation MEGA_CTRL_TOP_WORKING_ID   = NeoEcoCompat.id("block/ctm/overlay_mega_controller_top_working");
 
     private static final ChunkRenderTypeSet CUTOUT = ChunkRenderTypeSet.of(RenderType.cutout());
     private static final ModelProperty<int[]> FACE_MASKS = new ModelProperty<>();
@@ -102,6 +105,8 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
     private volatile TextureAtlasSprite cachedCompactUpper;
     private volatile TextureAtlasSprite cachedCompactLower;
     private volatile TextureAtlasSprite[] cachedMegaDockSprites;
+    private volatile TextureAtlasSprite cachedMegaTopIdle;
+    private volatile TextureAtlasSprite cachedMegaTopWorking;
 
     public ConnectedWorkstationBakedModel(BakedModel original, @Nullable HullSet fixedHull, Role role) {
         super(original);
@@ -210,6 +215,23 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return arr;
     }
 
+    private TextureAtlasSprite megaControllerTopSprite(boolean working) {
+        if (working) {
+            if (cachedMegaTopWorking == null) {
+                cachedMegaTopWorking = Minecraft.getInstance()
+                    .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(MEGA_CTRL_TOP_WORKING_ID);
+            }
+            return cachedMegaTopWorking;
+        }
+        if (cachedMegaTopIdle == null) {
+            cachedMegaTopIdle = Minecraft.getInstance()
+                .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                .apply(MEGA_CTRL_TOP_IDLE_ID);
+        }
+        return cachedMegaTopIdle;
+    }
+
     @Override
     public ChunkRenderTypeSet getRenderTypes(BlockState state, RandomSource rand, ModelData data) {
         if (role == Role.SMART_COOLING) {
@@ -232,6 +254,9 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
             }
         } else if (!isStateFormed(state) || activeHull == null) {
             return base;
+        } else if (activeHull == HullSet.MEGA_CORE
+            && state.getOptionalValue(TieredWorkstationPartBlock.WORKING).orElse(false)) {
+            activeHull = HullSet.MEGA_CORE_WORKING;
         }
 
         int[] masks = new int[6];
@@ -389,6 +414,11 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
                 if (ov != null) {
                     result.add(projectWorldCanonicalSprite(quad, face, ov, 0.002f));
                 }
+            } else if (role == Role.MEGA_CONTROLLER && face == Direction.UP && facing != null) {
+                TextureAtlasSprite topOv = megaControllerTopSprite(working);
+                if (topOv != null) {
+                    result.add(projectRotatedTopSprite(quad, topOv, facing, 0.002f));
+                }
             } else if (companion != null) {
                 int compType = companion[face.ordinal()];
                 if (compType > 0) {
@@ -473,6 +503,42 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return new BakedQuad(vertices, quad.getTintIndex(), quad.getDirection(), newSprite, quad.isShade(), quad.hasAmbientOcclusion());
     }
 
+    /**
+     * Projects the Mega Controller's wrap-around top dorsal bridge overlay onto the UP face,
+     * rotated by the controller's horizontal facing so the front crest and rear core conduit
+     * align seamlessly in all 4 cardinal orientations.
+     */
+    private static BakedQuad projectRotatedTopSprite(
+        BakedQuad quad,
+        TextureAtlasSprite newSprite,
+        Direction facing,
+        float normalOffset
+    ) {
+        int[] vertices = quad.getVertices().clone();
+        int stride = vertices.length / 4;
+        for (int v = 0; v < 4; v++) {
+            int offset = v * stride;
+            float vx = Float.intBitsToFloat(vertices[offset]);
+            float vy = Float.intBitsToFloat(vertices[offset + 1]);
+            float vz = Float.intBitsToFloat(vertices[offset + 2]);
+
+            float u;
+            float vCoord;
+            switch (facing) {
+                case SOUTH -> { u = 1.0f - vx; vCoord = 1.0f - vz; }
+                case EAST  -> { u = vz;        vCoord = 1.0f - vx; }
+                case WEST  -> { u = 1.0f - vz; vCoord = vx; }
+                default    -> { u = vx;        vCoord = vz; } // NORTH
+            }
+            if (normalOffset != 0.0f) {
+                vertices[offset + 1] = Float.floatToRawIntBits(vy + normalOffset);
+            }
+            vertices[offset + 4] = Float.floatToRawIntBits(newSprite.getU(Math.clamp(u, 0.0f, 1.0f)));
+            vertices[offset + 5] = Float.floatToRawIntBits(newSprite.getV(Math.clamp(vCoord, 0.0f, 1.0f)));
+        }
+        return new BakedQuad(vertices, quad.getTintIndex(), quad.getDirection(), newSprite, quad.isShade(), quad.hasAmbientOcclusion());
+    }
+
     private static int computeFaceMask(BlockAndTintGetter level, BlockPos pos, Direction face, HullSet hull) {
         Direction upDir;
         Direction rightDir;
@@ -502,7 +568,7 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
         return switch (hull) {
             case COMPACT -> isFormedCompactMember(ns, block);
             case MEGA -> isFormedMegaMember(ns, block);
-            case MEGA_CORE -> block == ModBlocks.MEGA_CORE.get()
+            case MEGA_CORE, MEGA_CORE_WORKING -> block == ModBlocks.MEGA_CORE.get()
                 && ns.getOptionalValue(TieredWorkstationPartBlock.FORMED).orElse(false);
         };
     }
