@@ -254,10 +254,9 @@ public final class ConnectedWorkstationBakedModel extends BakedModelWrapper<Bake
             }
         } else if (!isStateFormed(state) || activeHull == null) {
             return base;
-        } else if (activeHull == HullSet.MEGA_CORE
-            && state.getOptionalValue(TieredWorkstationPartBlock.WORKING).orElse(false)) {
-            activeHull = HullSet.MEGA_CORE_WORKING;
         }
+        // Formed Mega Core renders calm static glass + slate bezel here while
+        // MegaWorkstationRenderer overlays the 60fps temperature-reactive flowing energy stream!
 
         int[] masks = new int[6];
         for (Direction face : Direction.values()) {

@@ -69,7 +69,7 @@ The **Mega Integrated Working Station** is an end-game `5 × 3 × 3` (45-block) 
 
 - **Structure Size**: `5 × 3 × 3` (45 blocks, elevated controller at top front center `(1, 2, 0)`)
 - **Energy Multiplier**: **2.0×** (overflow-proof `BigDecimal` accounting up to 2.1B parallel)
-- **Parallelism**: Base **1,024**; Overclocked T4 **16,777,216** / T6 **268,435,456** / T9 **2,147,483,647**
+- **Parallelism**: Base **1,024**; Overclocked T4 **32,768** / T6 **4,194,304** / T9 **2,147,483,647**
 - **Upgrade Card Slots**: **6 active slots** (automatically picks the matching card per recipe)
 - **Pattern Bus Capacity**: Single bus **270 slots** (base 54 + 8×27 via Capacity Cards); stack a 2nd bus directly above at `(1, 1, 2)` for **540 slots** total
 - **ME & Power**: Connects via the rear Pattern Bus (supports AE2LT Overload Frequency Cards & Thunderbolt batch dispatch); 256M AE internal buffer charges smoothly at 5%/tick to protect your ME grid

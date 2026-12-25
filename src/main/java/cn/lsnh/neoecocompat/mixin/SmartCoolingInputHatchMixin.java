@@ -56,6 +56,9 @@ public abstract class SmartCoolingInputHatchMixin
     private boolean returnUnmarkedCoolant;
 
     @Shadow
+    private long nextCoolantPullTick;
+
+    @Shadow
     public abstract boolean isSmartCoolingModule();
 
     @Unique
@@ -102,6 +105,11 @@ public abstract class SmartCoolingInputHatchMixin
         return null;
     }
 
+    @Override
+    public void neoecoaeCompat$requestImmediateCoolantSync() {
+        this.nextCoolantPullTick = 0L;
+    }
+
     @Inject(method = "getGridConnectableSides", at = @At("RETURN"), cancellable = true)
     private void neoecoaeCompat$connectToCompatMultiblock(BlockOrientation orientation, CallbackInfoReturnable<Set<Direction>> cir) {
         if (cir.getReturnValue().isEmpty() && isSmartCoolingModule() && neoecoaeCompat$controllerPos != null) {
@@ -114,6 +122,22 @@ public abstract class SmartCoolingInputHatchMixin
         ICompatWorkstationController controller = neoecoaeCompat$getCompatController();
         if (controller != null) {
             controller.onCompatCoolantChanged();
+        }
+    }
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void neoecoaeCompat$accelerateCompatPoll(
+        net.minecraft.world.level.Level level,
+        BlockPos pos,
+        BlockState state,
+        CallbackInfo ci
+    ) {
+        if (level.isClientSide || !isSmartCoolingModule()) return;
+        if (getCluster() != null && getCluster().getController() != null) return;
+        if (neoecoaeCompat$getCompatController() == null) return;
+        long now = level.getGameTime();
+        if (nextCoolantPullTick > now + 20L) {
+            nextCoolantPullTick = now + 20L;
         }
     }
 
@@ -132,15 +156,16 @@ public abstract class SmartCoolingInputHatchMixin
             returnUnmarkedCoolant = false;
             setChanged();
         }
-        if (markedCoolant.isEmpty() && !returnUnmarkedCoolant) return;
         if (!getMainNode().isActive()) return;
         var grid = getMainNode().getGrid();
         if (grid == null) return;
         var inventory = grid.getStorageService().getInventory();
+        var source = IActionSource.ofMachine(this);
+
         if (!tank.isEmpty() && (returnUnmarkedCoolant
-            || !FluidStack.isSameFluidSameComponents(tank.getFluid(), markedCoolant))) {
+            || (!markedCoolant.isEmpty() && !FluidStack.isSameFluidSameComponents(tank.getFluid(), markedCoolant)))) {
             long returned = inventory.insert(ECOKeyFactory.fluid(tank.getFluid()), tank.getFluidAmount(),
-                Actionable.MODULATE, IActionSource.ofMachine(this));
+                Actionable.MODULATE, source);
             if (returned > 0) tank.drain((int) returned, IFluidHandler.FluidAction.EXECUTE);
             if (!tank.isEmpty()) return;
         }
@@ -148,14 +173,37 @@ public abstract class SmartCoolingInputHatchMixin
             returnUnmarkedCoolant = false;
             setChanged();
         }
-        if (markedCoolant.isEmpty() || !controller.isCompatActiveCooling() || tank.getSpace() <= 0) return;
+
+        // Respect the coolant stock cap configured on the workstation's Coolant Input Hatch
+        long rawCap = controller.getCompatCoolantStockCapMb();
+        int effectiveCap = rawCap >= 0L
+            ? (int) Math.min((long) tank.getCapacity(), rawCap)
+            : tank.getCapacity();
+
+        // If tank currently holds more than the configured Input Hatch cap, return the excess to ME
+        if (!tank.isEmpty() && tank.getFluidAmount() > effectiveCap) {
+            int excess = tank.getFluidAmount() - effectiveCap;
+            long returned = inventory.insert(ECOKeyFactory.fluid(tank.getFluid()), excess,
+                Actionable.MODULATE, source);
+            if (returned > 0) {
+                tank.drain((int) returned, IFluidHandler.FluidAction.EXECUTE);
+            }
+            return;
+        }
+
+        if (markedCoolant.isEmpty() || !controller.isCompatActiveCooling() || effectiveCap <= 0 || tank.getSpace() <= 0) {
+            return;
+        }
         int threshold = Math.clamp(NEConfig.smartCoolingRefillThresholdPercent, 1, 100);
-        if ((long) tank.getFluidAmount() * 100L >= (long) tank.getCapacity() * threshold) return;
+        if ((long) tank.getFluidAmount() * 100L >= (long) effectiveCap * threshold) return;
+
+        int deficit = Math.min(effectiveCap - tank.getFluidAmount(), tank.getSpace());
+        if (deficit <= 0) return;
+
         AEFluidKey selected = ECOKeyFactory.fluid(markedCoolant);
-        int space = tank.fill(selected.toStack(tank.getSpace()), IFluidHandler.FluidAction.SIMULATE);
+        int space = tank.fill(selected.toStack(deficit), IFluidHandler.FluidAction.SIMULATE);
         if (space <= 0) return;
-        long extracted = StorageHelper.poweredExtraction(grid.getEnergyService(), inventory, selected,
-            space, IActionSource.ofMachine(this));
+        long extracted = StorageHelper.poweredExtraction(grid.getEnergyService(), inventory, selected, space, source);
         if (extracted > 0) tank.fill(selected.toStack((int) extracted), IFluidHandler.FluidAction.EXECUTE);
     }
 

@@ -49,6 +49,6 @@ Both Compact and Mega workstations follow ECO's native thermal & coolant mechani
 
 Install ECO's <ItemLink id="neoecoae:large_integrated_working_station_smart_cooling_module" /> at `(1, 1, 1)` on Compact or `(1, 2, 2)` (or `(1, 1, 2)`) on Mega:
 
-- Automatically regulates temperature to your configured target; right-click the module to open ECO's native Smart Cooling UI showing live temperature, target, and coolant draw.
+- Automatically takes over active temperature regulation and ME coolant pulling (disabling the Input Hatch's Network Pull Card so they never fight); **its refill ceiling is controlled by the Input Hatch's target stock (`B`)**, automatically returning excess coolant to ME when lowered.
 - Hover over the controller's thermometer bar for the full ECO thermal breakdown card (processing heat, preheat, active/natural cooling, and overheat penalty). Use the left side buttons to toggle `°C / K / °F` and `AE / FE` priority.
 - The bottom-right scrollable 3-row task queue lets you **right-click any blocked batch** to return its inputs cleanly to the ME network.

@@ -151,8 +151,12 @@ public final class TieredHatchUI {
             CompoundTag st = live[0];
             boolean hasCard = st.getBoolean("hasCard");
             boolean online = st.getBoolean("online");
+            boolean smartManaged = st.getBoolean("smartManaged");
             long targetBuckets = st.getLong("targetAmount") / MB_PER_BUCKET;
-            if (!hasCard) {
+            if (smartManaged) {
+                statusLine.setText(Component.translatable("gui.neoecoae_compat.hatch.pull_smart_managed")
+                    .withStyle(ChatFormatting.DARK_AQUA));
+            } else if (!hasCard) {
                 statusLine.setText(Component.translatable("gui.neoecoae_compat.hatch.pull_no_card"));
             } else if (!online) {
                 statusLine.setText(Component.translatable("gui.neoecoae_compat.hatch.pull_offline")
@@ -161,7 +165,8 @@ public final class TieredHatchUI {
                 statusLine.setText(Component.translatable("gui.neoecoae_compat.hatch.pull_active")
                     .withStyle(ChatFormatting.DARK_GREEN));
             }
-            stockLabel.setText(Component.translatable("gui.neoecoae_compat.hatch.stock_line",
+            stockLabel.setText(Component.translatable(
+                smartManaged ? "gui.neoecoae_compat.hatch.stock_line_smart" : "gui.neoecoae_compat.hatch.stock_line",
                 DisplayNumbers.grouped(targetBuckets)));
             if (!amountField.isFocused()) {
                 amountField.setText(Long.toString(targetBuckets), false);
@@ -440,6 +445,7 @@ public final class TieredHatchUI {
         CompoundTag tag = new CompoundTag();
         tag.putBoolean("hasCard", hatch.hasNetworkPullCard());
         tag.putBoolean("online", hatch.isNetworkOnline());
+        tag.putBoolean("smartManaged", hatch.isControlledBySmartCooling());
         tag.putLong("targetAmount", hatch.getTargetAmount());
         return tag;
     }

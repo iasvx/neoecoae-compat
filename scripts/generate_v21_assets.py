@@ -239,44 +239,37 @@ def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
     y0 = 0 if up else 2
     y1 = 15 if down else 13
 
-    def trim_col(pos: int):
-        t = 0.5 + 0.5 * math.sin(pos * math.pi / 8.0)
-        return blend(M_LAV_SOFT, M_ICE_SOFT, t * 0.55)
-
+    # Clean porcelain rim + subtle neutral LED channel at px 2 (lit dynamically by MegaWorkstationRenderer!)
     if not up:
         for x in range(16):
             px[x, 0] = M_WHITE
             px[x, 1] = M_SILVER_HI
             if x0 <= x <= x1:
-                px[x, 2] = M_SLATE_MID
-                px[x, 3] = trim_col(x)
-                px[x, 4] = M_CERAMIC_SH
+                px[x, 2] = M_SLATE_LT
+                px[x, 3] = M_CERAMIC_SH
     if not down:
         for x in range(16):
             px[x, 15] = M_SILVER
-            px[x, 14] = M_SLATE_LT
+            px[x, 14] = M_SILVER_HI
             if x0 <= x <= x1:
-                px[x, 13] = M_SLATE_MID
-                px[x, 12] = trim_col(x)
-                px[x, 11] = M_CERAMIC_SH
+                px[x, 13] = M_SLATE_LT
+                px[x, 12] = M_CERAMIC_SH
     if not left:
         for y in range(16):
             px[0, y] = M_WHITE
             px[1, y] = M_SILVER_HI
             if y0 <= y <= y1:
-                px[2, y] = M_SLATE_MID
-                px[3, y] = trim_col(y)
-                px[4, y] = M_CERAMIC_SH
+                px[2, y] = M_SLATE_LT
+                px[3, y] = M_CERAMIC_SH
     if not right:
         for y in range(16):
             px[15, y] = M_SILVER
-            px[14, y] = M_SLATE_LT
+            px[14, y] = M_SILVER_HI
             if y0 <= y <= y1:
-                px[13, y] = M_SLATE_MID
-                px[12, y] = trim_col(y)
-                px[11, y] = M_CERAMIC_SH
+                px[13, y] = M_SLATE_LT
+                px[12, y] = M_CERAMIC_SH
 
-    # Smooth chamfered silver corners with soft ice-lavender accent
+    # Smooth chamfered silver corners matching the px 2 recessed light channel
     for cond, ox, oy in [
         (not up and not left, 0, 0),
         (not up and not right, 1, 0),
@@ -284,14 +277,13 @@ def make_mega_casing_ctm_tile(mask: int) -> Image.Image:
         (not down and not right, 1, 1),
     ]:
         if cond:
-            xs = [0, 1, 2, 3, 4] if ox == 0 else [15, 14, 13, 12, 11]
-            ys = [0, 1, 2, 3, 4] if oy == 0 else [15, 14, 13, 12, 11]
+            xs = [0, 1, 2, 3] if ox == 0 else [15, 14, 13, 12]
+            ys = [0, 1, 2, 3] if oy == 0 else [15, 14, 13, 12]
             px[xs[0], ys[0]] = M_SILVER
-            px[xs[1], ys[1]] = M_SLATE_LT
-            px[xs[2], ys[2]] = M_SLATE_DARK
-            px[xs[3], ys[3]] = M_ICE_BRIGHT
-            px[xs[4], ys[3]] = M_CERAMIC_SH
-            px[xs[3], ys[4]] = M_CERAMIC_SH
+            px[xs[1], ys[1]] = M_SILVER_HI
+            px[xs[2], ys[2]] = M_SLATE_MID
+            px[xs[3], ys[2]] = M_CERAMIC_SH
+            px[xs[2], ys[3]] = M_CERAMIC_SH
 
     return img
 
@@ -344,14 +336,35 @@ def _build_flowing_core_stream_tile() -> Image.Image:
     return tile
 
 
+def _build_static_core_glass_tile() -> Image.Image:
+    """Calm deep twilight-indigo recessed glass interior for formed Mega Core (BER draws live temperature-colored flow)."""
+    tile = Image.new("RGBA", (16, 16), M_GLASS_BG)
+    px = tile.load()
+    for y in range(16):
+        for x in range(16):
+            dist_mid = abs(y - 7.5)
+            chev = (x - int(dist_mid * 0.9)) % 8
+            px[x, y] = M_GLASS_HI if chev in (0, 1) else M_GLASS_BG
+    # Ultra-subtle neutral frost guide rail so static previews (JEI / GuideME) still read as a glass core window
+    for x in range(16):
+        flow = 0.5 + 0.5 * math.sin((x / 16.0) * 2.0 * math.pi)
+        px[x, 6] = blend(px[x, 6], M_SLATE_LT, 0.16 + 0.10 * flow)
+        px[x, 7] = blend(px[x, 7], M_SILVER_HI, 0.22 + 0.12 * flow)
+        px[x, 8] = blend(px[x, 8], M_SILVER_HI, 0.22 + 0.12 * flow)
+        px[x, 9] = blend(px[x, 9], M_SLATE_LT, 0.16 + 0.10 * flow)
+    return tile
+
+
 _MEGA_FLOW_STREAM = _build_flowing_core_stream_tile()
+_MEGA_STATIC_GLASS = _build_static_core_glass_tile()
 
 
-def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0) -> Image.Image:
+def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0, formed_glass_only: bool = False) -> Image.Image:
     """
     Concept 2D Superconducting Matrix Core 16-state CTM:
-    Stationary smooth slate/silver window bezel framing a continuous rightward-flowing
-    quantum energy stream (scroll_x = 0 for idle, 0..15 vertical strip for animated working state).
+    Stationary smooth slate/silver window bezel framing either the calm twilight glass
+    (formed_glass_only=True, paired with live temperature-reactive BER flow) or the
+    full standalone crystal tile (unformed inventory icon).
     """
     up = bool(mask & 1)
     right = bool(mask & 2)
@@ -359,10 +372,9 @@ def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0) -> Image.Image:
     left = bool(mask & 8)
 
     img = Image.new("RGBA", (16, 16), M_GLASS_BG)
-    src = _MEGA_FLOW_STREAM.load()
+    src = (_MEGA_STATIC_GLASS if formed_glass_only else _MEGA_FLOW_STREAM).load()
     px = img.load()
 
-    # Copy rightward-scrolled interior (dst[x] = src[(x - scroll_x) % 16])
     for y in range(16):
         for x in range(16):
             px[x, y] = src[(x - scroll_x) % 16, y]
@@ -373,15 +385,15 @@ def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0) -> Image.Image:
             px[x, 0] = M_SLATE_MID
             px[x, 1] = M_SLATE_DARK
             px[x, 2] = M_INDIGO_SOFT
-        px[7, 0] = M_ICE_SOFT; px[8, 0] = M_ICE_SOFT
-        px[7, 1] = M_ICE_MUTE; px[8, 1] = M_ICE_MUTE
+        px[7, 0] = M_SILVER_HI; px[8, 0] = M_SILVER_HI
+        px[7, 1] = M_SLATE_LT;  px[8, 1] = M_SLATE_LT
     if not down:
         for x in range(16):
             px[x, 15] = M_SLATE_MID
             px[x, 14] = M_SLATE_DARK
             px[x, 13] = M_INDIGO_SOFT
-        px[7, 15] = M_ICE_SOFT; px[8, 15] = M_ICE_SOFT
-        px[7, 14] = M_ICE_MUTE; px[8, 14] = M_ICE_MUTE
+        px[7, 15] = M_SILVER_HI; px[8, 15] = M_SILVER_HI
+        px[7, 14] = M_SLATE_LT;  px[8, 14] = M_SLATE_LT
     if not left:
         for y in range(16):
             px[0, y] = M_SLATE_MID
@@ -396,6 +408,116 @@ def make_mega_core_ctm_tile(mask: int, scroll_x: int = 0) -> Image.Image:
     return img
 
 
+def make_mega_flow_emissive_masks():
+    """
+    Generates pure-white alpha emissive masks for MegaWorkstationRenderer:
+    - mega_core_flow_stream.png (32x16 seamless tile): flowing plasma rails, chevrons >>, and diamond crystals
+    - mega_core_flow_specular.png (32x16 seamless tile): crisp white-hot inner diamond & chevron specular cores
+    - mega_controller_visor_glow.png (16x16): panoramic visor core, top crest bar, chin pips & conduit
+    - mega_controller_top_glow.png (16x16): top dorsal crest, prism core & rear conduit
+    """
+    W, H = 32, 16
+    stream = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    spec = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    spx = stream.load()
+    hpx = spec.load()
+
+    def set_max(grid, x, y, a):
+        if 0 <= y < H:
+            xx = x % W
+            cur = grid[xx, y][3]
+            if a > cur:
+                grid[xx, y] = (255, 255, 255, clamp(a))
+
+    # 1. Soft undulating twin plasma flux rails across full 32px period
+    for x in range(W):
+        wave1 = 0.5 + 0.5 * math.sin((x / W) * 2.0 * math.pi)
+        wave2 = 0.5 + 0.5 * math.sin((x / W) * 4.0 * math.pi + 0.8)
+        for y in range(2, 14):
+            dist = abs(y - 7.5)
+            if dist <= 5.5:
+                band = max(0.0, 1.0 - dist / 5.5)
+                base_a = (28 + 52 * band * band) * (0.65 + 0.35 * wave1)
+                set_max(spx, x, y, base_a)
+        # Upper & lower crisp flux ribbons (y = 5, 6, 9, 10)
+        set_max(spx, x, 5, 95 + 75 * wave1)
+        set_max(spx, x, 6, 130 + 80 * wave2)
+        set_max(spx, x, 7, 110 + 70 * wave1)
+        set_max(spx, x, 8, 110 + 70 * wave1)
+        set_max(spx, x, 9, 130 + 80 * wave2)
+        set_max(spx, x, 10, 95 + 75 * wave1)
+
+    # 2. Directional rightward energy chevrons `>>` (at x = 1, 15, 19)
+    for ox in (1, 15, 19):
+        set_max(spx, ox + 0, 4, 140)
+        set_max(spx, ox + 1, 5, 195)
+        set_max(spx, ox + 2, 6, 230)
+        set_max(spx, ox + 3, 7, 250)
+        set_max(spx, ox + 3, 8, 250)
+        set_max(spx, ox + 2, 9, 230)
+        set_max(spx, ox + 1, 10, 195)
+        set_max(spx, ox + 0, 11, 140)
+        set_max(hpx, ox + 3, 7, 200)
+        set_max(hpx, ox + 3, 8, 200)
+        set_max(hpx, ox + 2, 6, 110)
+        set_max(hpx, ox + 2, 9, 110)
+
+    # 3. Primary sculpted diamond crystal node centered at x = 9..10
+    for dy in range(-4, 5):
+        span = 4 - abs(dy)
+        for dx in range(-span, span + 1):
+            dist = abs(dx) + abs(dy)
+            a = 255 if dist <= 1 else (225 if dist == 2 else (165 if dist == 3 else 95))
+            set_max(spx, 9 + dx, 7 + dy, a)
+            set_max(spx, 10 + dx, 8 + dy, a)
+            if dist <= 1:
+                set_max(hpx, 9 + dx, 7 + dy, 255 if dist == 0 else 165)
+                set_max(hpx, 10 + dx, 8 + dy, 255 if dist == 0 else 165)
+
+    # 4. Secondary harmonic crystal pulse centered at x = 26..27
+    for dy in range(-3, 4):
+        span = 3 - abs(dy)
+        for dx in range(-span, span + 1):
+            dist = abs(dx) + abs(dy)
+            a = 240 if dist <= 1 else (195 if dist == 2 else 125)
+            set_max(spx, 26 + dx, 7 + dy, a)
+            set_max(spx, 27 + dx, 8 + dy, a)
+            if dist <= 1:
+                set_max(hpx, 26 + dx, 7 + dy, 220 if dist == 0 else 130)
+                set_max(hpx, 27 + dx, 8 + dy, 220 if dist == 0 else 130)
+
+    stream.save(CTM_DIR / "mega_core_flow_stream.png")
+    spec.save(CTM_DIR / "mega_core_flow_specular.png")
+
+    # 5. Mega Controller front panoramic visor emissive mask (pure white + alpha)
+    visor = Image.new("RGBA", (16, 16), (255, 255, 255, 0))
+    vd = ImageDraw.Draw(visor)
+    vd.line([(5, 0), (10, 0)], fill=(255, 255, 255, 210))
+    vd.line([(6, 1), (9, 1)], fill=(255, 255, 255, 240))
+    vd.rectangle([4, 6, 11, 10], outline=(255, 255, 255, 190))
+    vd.rectangle([5, 7, 10, 9], fill=(255, 255, 255, 145))
+    vd.rectangle([6, 7, 9, 9], fill=(255, 255, 255, 235))
+    vd.rectangle([7, 8, 8, 8], fill=(255, 255, 255, 255))
+    for cx in (3, 5, 10, 12):
+        vd.point((cx, 12), fill=(255, 255, 255, 215))
+    vd.rectangle([7, 13, 8, 15], fill=(255, 255, 255, 225))
+    visor.save(CTM_DIR / "mega_controller_visor_glow.png")
+
+    # 6. Mega Controller top dorsal bridge emissive mask (NORTH canonical: front at y=0, core conduit at y=15)
+    top_glow = Image.new("RGBA", (16, 16), (255, 255, 255, 0))
+    td = ImageDraw.Draw(top_glow)
+    td.line([(5, 0), (10, 0)], fill=(255, 255, 255, 210))
+    td.line([(6, 1), (9, 1)], fill=(255, 255, 255, 240))
+    td.rectangle([6, 3, 9, 5], fill=(255, 255, 255, 220))
+    td.line([(7, 4), (8, 4)], fill=(255, 255, 255, 255))
+    td.rectangle([7, 7, 8, 15], fill=(255, 255, 255, 225))
+    top_glow.save(CTM_DIR / "mega_controller_top_glow.png")
+
+    # 7. Crisp pure-white luminous strip texture for outer 5x3x3 chassis pinstripe & core docking rims
+    trim_glow = Image.new("RGBA", (16, 16), (255, 255, 255, 255))
+    trim_glow.save(CTM_DIR / "mega_trim_glow.png")
+
+
 def make_mega_core_working_anim(mask: int) -> Image.Image:
     """Creates a 16x256 vertical 16-frame animated strip scrolling continuously left -> right."""
     strip = Image.new("RGBA", (16, 16 * 16), (0, 0, 0, 0))
@@ -406,8 +528,8 @@ def make_mega_core_working_anim(mask: int) -> Image.Image:
 
 def make_mega_core_dock_overlays():
     """
-    Smooth 3-px low-contrast chamfered transition collar rendered on Mega Casings ONLY on edges
-    directly touching a Mega Superconducting Core.
+    Smooth 3-px low-contrast neutral chamfered transition collar rendered on Mega Casings ONLY on edges
+    directly touching a Mega Superconducting Core (dynamic temperature rim glow overlays the seam).
     """
     up_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     px = up_img.load()
@@ -415,10 +537,6 @@ def make_mega_core_dock_overlays():
         px[x, 0] = M_SLATE_LT
         px[x, 1] = M_SILVER_HI
         px[x, 2] = M_CERAMIC_SH
-    px[7, 0] = M_ICE_SOFT
-    px[8, 0] = M_ICE_SOFT
-    px[7, 1] = blend(M_SILVER_HI, M_ICE_SOFT, 0.45)
-    px[8, 1] = blend(M_SILVER_HI, M_ICE_SOFT, 0.45)
 
     up_img.save(CTM_DIR / "overlay_mega_dock_up.png")
     up_img.transpose(Image.ROTATE_270).save(CTM_DIR / "overlay_mega_dock_right.png")
@@ -489,56 +607,49 @@ def make_functional_overlays():
     cl.save(CTM_DIR / "overlay_compact_front_lower.png")
 
     # 3. Mega Controller Wrap-Around Panoramic Visor (Front + Top seamless bridge!)
+    # Formed overlays use clean neutral slate/glass recesses so MegaWorkstationRenderer's
+    # live temperature-colored glow layer shines with pure, unmuddied color at every temperature.
     for working in (False, True):
-        # 3a. Front panoramic visor (wide Concept-1 silhouette in soft Concept-2D slate/lavender/ice)
         img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
         px = img.load()
         d = ImageDraw.Draw(img)
-        # Top crest wrap cap (y = 0..3) linking seamlessly over the edge to the top face!
         d.rectangle([2, 0, 13, 3], fill=M_SLATE_MID)
         d.rectangle([3, 0, 12, 3], fill=M_SLATE_DARK)
         d.rectangle([4, 0, 11, 2], fill=M_INDIGO_SOFT)
-        d.line([(5, 0), (10, 0)], fill=M_LAV_GLOW if working else M_LAV_SOFT)
-        d.line([(6, 1), (9, 1)], fill=M_ICE_GLOW if working else M_ICE_SOFT)
+        d.line([(5, 0), (10, 0)], fill=M_SLATE_LT)
+        d.line([(6, 1), (9, 1)], fill=M_SILVER)
 
-        # Wide visor body (x = 1..14, y = 3..14)
         d.rectangle([1, 3, 14, 14], fill=M_SLATE_MID)
         d.line([(1, 3), (14, 3)], fill=M_SILVER_HI)
         d.rectangle([2, 4, 13, 13], fill=M_INDIGO_SOFT)
         d.rectangle([3, 5, 12, 11], fill=M_GLASS_BG)
-        d.rectangle([4, 6, 11, 10], outline=M_LAV_BRIGHT if working else M_LAV_SOFT)
+        d.rectangle([4, 6, 11, 10], outline=M_SLATE_DARK)
         d.rectangle([5, 7, 10, 9], fill=M_GLASS_HI)
-        d.rectangle([6, 7, 9, 9], fill=M_ICE_GLOW if working else M_ICE_BRIGHT)
-        d.rectangle([7, 8, 8, 8], fill=M_WHITE if working else M_ICE_GLOW)
+        d.rectangle([6, 7, 9, 9], fill=M_SLATE_MID)
 
-        # Chin status pips + vertical energy conduit straight down into front core
-        px[3, 12] = M_ICE_BRIGHT if working else M_ICE_SOFT
-        px[5, 12] = M_LAV_GLOW if working else M_LAV_SOFT
-        px[10, 12] = M_LAV_GLOW if working else M_LAV_SOFT
-        px[12, 12] = M_ICE_BRIGHT if working else M_ICE_SOFT
-        bridge = M_ICE_BRIGHT if working else M_ICE_SOFT
-        d.line([(7, 13), (8, 13)], fill=bridge)
-        d.line([(7, 14), (8, 14)], fill=bridge)
-        d.line([(7, 15), (8, 15)], fill=bridge)
+        px[3, 12] = M_SLATE_LT
+        px[5, 12] = M_SLATE_LT
+        px[10, 12] = M_SLATE_LT
+        px[12, 12] = M_SLATE_LT
+        d.line([(7, 13), (8, 13)], fill=M_SLATE_DARK)
+        d.line([(7, 14), (8, 14)], fill=M_SLATE_DARK)
+        d.line([(7, 15), (8, 15)], fill=M_SLATE_DARK)
         name = "overlay_mega_controller_working.png" if working else "overlay_mega_controller_idle.png"
         img.save(CTM_DIR / name)
 
-        # 3b. Top dorsal bridge (canonical NORTH-facing: front visor crest at y = 0, conduit to top core at y = 15)
         top_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
         td = ImageDraw.Draw(top_img)
         td.rectangle([2, 0, 13, 9], fill=M_SLATE_MID)
         td.rectangle([3, 0, 12, 8], fill=M_SLATE_DARK)
         td.rectangle([4, 0, 11, 7], fill=M_INDIGO_SOFT)
         td.rectangle([5, 2, 10, 6], fill=M_GLASS_BG)
-        td.line([(5, 0), (10, 0)], fill=M_LAV_GLOW if working else M_LAV_SOFT)
-        td.line([(6, 1), (9, 1)], fill=M_ICE_GLOW if working else M_ICE_SOFT)
-        td.rectangle([6, 3, 9, 5], fill=M_LAV_BRIGHT if working else M_LAV_SOFT)
-        td.line([(7, 4), (8, 4)], fill=M_WHITE if working else M_ICE_GLOW)
-        # Dorsal conduit reaching smoothly back into the top 3-wide core spine at y = 15
+        td.line([(5, 0), (10, 0)], fill=M_SLATE_LT)
+        td.line([(6, 1), (9, 1)], fill=M_SILVER)
+        td.rectangle([6, 3, 9, 5], fill=M_SLATE_MID)
         td.rectangle([5, 9, 10, 15], fill=M_SILVER_HI)
         td.rectangle([6, 9, 9, 15], fill=M_SLATE_MID)
-        td.line([(7, 7), (7, 15)], fill=bridge)
-        td.line([(8, 7), (8, 15)], fill=bridge)
+        td.line([(7, 7), (7, 15)], fill=M_SLATE_DARK)
+        td.line([(8, 7), (8, 15)], fill=M_SLATE_DARK)
         top_name = "overlay_mega_controller_top_working.png" if working else "overlay_mega_controller_top_idle.png"
         top_img.save(CTM_DIR / top_name)
 
@@ -629,12 +740,26 @@ def generate_standalone_block_textures():
     compose(c_base, "overlay_input_hatch.png").save(BLOCK_DIR / "compact_input_hatch.png")
     compose(c_base, "overlay_output_hatch.png").save(BLOCK_DIR / "compact_output_hatch.png")
 
-    # Mega unformed blocks
+    # Mega unformed blocks (keep crisp ice-cyan glow on standalone inventory icons!)
     m_base.save(BLOCK_DIR / "mega_casing.png")
     m_base.save(BLOCK_DIR / "mega_casing_port.png")
     m_core.save(BLOCK_DIR / "mega_core.png")
-    compose(m_base, "overlay_mega_controller_idle.png").save(BLOCK_DIR / "mega_controller_off.png")
-    compose(m_base, "overlay_mega_controller_working.png").save(BLOCK_DIR / "mega_controller_on.png")
+    def tint_mask(mask_name: str, rgb) -> Image.Image:
+        src = Image.open(CTM_DIR / mask_name).convert("RGBA")
+        out = Image.new("RGBA", src.size, (0, 0, 0, 0))
+        sp, op = src.load(), out.load()
+        for y in range(src.height):
+            for x in range(src.width):
+                a = sp[x, y][3]
+                if a > 0:
+                    op[x, y] = (rgb[0], rgb[1], rgb[2], a)
+        return out
+    mc_off = compose(m_base, "overlay_mega_controller_idle.png")
+    mc_off.alpha_composite(tint_mask("mega_controller_visor_glow.png", (91, 200, 255)))
+    mc_off.save(BLOCK_DIR / "mega_controller_off.png")
+    mc_on = compose(m_base, "overlay_mega_controller_working.png")
+    mc_on.alpha_composite(tint_mask("mega_controller_visor_glow.png", (185, 122, 255)))
+    mc_on.save(BLOCK_DIR / "mega_controller_on.png")
     compose(m_base, "overlay_mega_interface.png").save(BLOCK_DIR / "mega_interface.png")
     compose(m_base, "overlay_input_hatch.png").save(BLOCK_DIR / "mega_input_hatch.png")
     compose(m_base, "overlay_output_hatch.png").save(BLOCK_DIR / "mega_output_hatch.png")
@@ -645,9 +770,10 @@ def generate_ctm_sets():
     for m in range(16):
         make_compact_ctm_tile(m).save(CTM_DIR / f"compact_casing_{m}.png")
         make_mega_casing_ctm_tile(m).save(CTM_DIR / f"mega_casing_{m}.png")
-        make_mega_core_ctm_tile(m, scroll_x=0).save(CTM_DIR / f"mega_core_{m}.png")
+        make_mega_core_ctm_tile(m, scroll_x=0, formed_glass_only=True).save(CTM_DIR / f"mega_core_{m}.png")
         make_mega_core_working_anim(m).save(CTM_DIR / f"mega_core_working_{m}.png")
         (CTM_DIR / f"mega_core_working_{m}.png.mcmeta").write_text(mcmeta_text, encoding="utf-8")
+    make_mega_flow_emissive_masks()
     make_mega_core_dock_overlays()
     make_functional_overlays()
     generate_standalone_block_textures()

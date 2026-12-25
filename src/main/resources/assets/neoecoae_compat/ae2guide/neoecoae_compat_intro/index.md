@@ -18,7 +18,7 @@ Hover over any block or item from this addon in your inventory or JEI and **hold
 | **Dimensions** | `2 × 2 × 2` (8 blocks) | `3 × 2 × 2` (12 blocks) | `5 × 3 × 3` (45 blocks) |
 | **Energy Multiplier** | **0.5× (Halved)** | 1.0× | **2.0× (BigDecimal overflow-safe)** |
 | **Base Parallelism** | **64** | 256 | **1,024** |
-| **Overclocked Ceiling (T4 / T6 / T9)** | **4,096 / 16,384 / 65,536** | 16,384 / 65,536 / 262,144 | **16.7M / 268M / 2,147,483,647** |
+| **Overclocked Ceiling (T4 / T6 / T9)** | **512 / 8,192 / 65,536** | 16,384 / 65,536 / 262,144 | **32,768 / 4.19M / 2,147,483,647** |
 | **Upgrade Card Slots** | 1 slot | 1 slot | **6 simultaneous slots** |
 | **Pattern Bus Capacity** | Up to **63 slots** (27 + 4×9) | Up to 72 slots | **270 slots** (single) / **540 slots** (dual) |
 | **ECO Smart Cooling Module** | Supported at `(1,1,1)` | Native | Supported at `(1,2,2)` or `(1,1,2)` |

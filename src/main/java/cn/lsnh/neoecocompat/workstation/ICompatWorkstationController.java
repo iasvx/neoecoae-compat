@@ -14,6 +14,7 @@ public interface ICompatWorkstationController {
     double getCompatTemperatureKelvin();
     int getCompatCoolantPerTick();
     double getCompatSmartCoolingPower();
+    long getCompatCoolantStockCapMb();
     Component getCompatSmartCoolingStatusText();
     void onCompatCoolantChanged();
     void revalidateStructure();

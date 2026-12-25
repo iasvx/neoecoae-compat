@@ -53,7 +53,7 @@ public class TieredWorkstationOutputHatchBlockEntity extends AENetworkedBlockEnt
     @Nullable
     private BlockPos controllerPos;
     private VoidMode voidMode = VoidMode.OVERFLOW;
-    private long lastTankSyncTick = Long.MIN_VALUE;
+    private long lastTankSyncTick = -1L;
 
     public final FluidTank tank;
     public final IFluidHandler externalHandler;
@@ -82,7 +82,7 @@ public class TieredWorkstationOutputHatchBlockEntity extends AENetworkedBlockEnt
                 setChanged();
                 if (level != null) {
                     long tick = level.getGameTime();
-                    if (tick - lastTankSyncTick >= 10L) {
+                    if (lastTankSyncTick < 0L || tick - lastTankSyncTick >= 10L) {
                         lastTankSyncTick = tick;
                         markForUpdate();
                     }

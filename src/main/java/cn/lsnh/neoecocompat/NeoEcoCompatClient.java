@@ -2,6 +2,7 @@ package cn.lsnh.neoecocompat;
 
 import appeng.init.client.InitScreens;
 import cn.lsnh.neoecocompat.client.ConnectedWorkstationBakedModel;
+import cn.lsnh.neoecocompat.client.MegaWorkstationRenderer;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceMenu;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceScreen;
 import net.neoforged.api.distmarker.Dist;
@@ -9,6 +10,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
@@ -40,5 +42,10 @@ public final class NeoEcoCompatClient {
     @SubscribeEvent
     public static void modifyBakedModels(ModelEvent.ModifyBakingResult event) {
         ConnectedWorkstationBakedModel.wrapModels(event);
+    }
+
+    @SubscribeEvent
+    public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(ModBlockEntities.MEGA_CONTROLLER.get(), MegaWorkstationRenderer::new);
     }
 }

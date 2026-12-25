@@ -11,4 +11,5 @@ public interface ISmartCoolingHostBridge {
     void neoecoaeCompat$setCompatController(@Nullable BlockPos controllerPos);
     @Nullable BlockPos neoecoaeCompat$getCompatControllerPos();
     @Nullable ICompatWorkstationController neoecoaeCompat$getCompatController();
+    void neoecoaeCompat$requestImmediateCoolantSync();
 }

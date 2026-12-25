@@ -29,7 +29,7 @@ The **Compact Integrated Working Station** is an early-game `2 × 2 × 2` (8-blo
 
 - **Structure Size**: `2 × 2 × 2` (8 blocks)
 - **Energy Multiplier**: **0.5×**
-- **Parallelism**: Base **64**; Overclocked T4 **4,096** / T6 **16,384** / T9 **65,536**
+- **Parallelism**: Base **64**; Overclocked T4 **512** / T6 **8,192** / T9 **65,536**
 - **Upgrade Card Slots**: **1 slot** (supports all ECO & addon upgrade cards)
 - **Pattern Bus Capacity**: Base 27 + up to 4 Capacity Cards (+9 each) = **63 slots**
 - **ME & Power**: Connects via the **Compact Pattern Bus** (supports AE2LT Overload Frequency Cards); internal buffer charges smoothly from ME AE / Applied Flux FE

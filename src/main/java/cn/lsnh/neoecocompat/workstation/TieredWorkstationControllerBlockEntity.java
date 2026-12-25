@@ -49,6 +49,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -118,7 +119,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     @Nullable private RecipeManager cachedCoolantRecipeManager;
     @Nullable private Fluid cachedCoolantFluid;
     @Nullable private CoolingRecipe cachedCoolantRecipe;
-    private long lastCoolantSyncTick = Long.MIN_VALUE;
+    private long lastCoolantSyncTick = -1L;
 
     // Settings & thermal state
     private boolean overclocked;
@@ -139,6 +140,20 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     private double coolingPerSecond;
     private double naturalCoolingPerSecond;
     private double temperatureChangePerSecond;
+
+    // Short visual hold for 1-tick batch completions so GUI parallel occupancy never flickers to 0
+    private long lastExecutedBatchCrafts;
+    private long lastExecutedBatchTick = -1L;
+
+    // Client-side animation sync throttle & smooth visual interpolation state
+    private double lastSyncedTemperature = Double.NaN;
+    private boolean lastSyncedOverheated;
+    private boolean lastSyncedWorking;
+    private boolean lastSyncedOverclocked;
+    private long lastVisualSyncTick = -1L;
+    private double clientVisualTemperature = LargeWorkstationThermal.MIN_TEMPERATURE;
+    private float clientFlowPhase;
+    private long clientLastRenderNanos;
 
     public TieredWorkstationControllerBlockEntity(
         BlockEntityType<?> type,
@@ -203,6 +218,12 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     public boolean isFePreferred() { return fePreferred; }
     public boolean isOverheated() { return overheated; }
     public double getTemperatureKelvin() { return temperature; }
+    public double getClientVisualTemperature() { return clientVisualTemperature; }
+    public void setClientVisualTemperature(double kelvin) { this.clientVisualTemperature = kelvin; }
+    public float getClientFlowPhase() { return clientFlowPhase; }
+    public void setClientFlowPhase(float phase) { this.clientFlowPhase = phase; }
+    public long getClientLastRenderNanos() { return clientLastRenderNanos; }
+    public void setClientLastRenderNanos(long nanos) { this.clientLastRenderNanos = nanos; }
     public int getRecoveryTicks() { return recoveryTicks; }
     public double getProcessingHeatPerSecond() { return processingHeatPerSecond; }
     public double getPreheatPerSecond() { return preheatPerSecond; }
@@ -843,6 +864,19 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     }
 
     public long getActiveParallelCrafts() {
+        int cap = getMaxBatchParallelism();
+        if (cap <= 0) return 0L;
+        PendingBatch head = pendingBatches.peekFirst();
+        if (head != null) {
+            return head.awaitingModule ? 0L : Math.min(head.craftCount, (long) cap);
+        }
+        if (level != null && lastExecutedBatchTick >= 0L && level.getGameTime() - lastExecutedBatchTick <= 8L) {
+            return Math.min(lastExecutedBatchCrafts, (long) cap);
+        }
+        return 0L;
+    }
+
+    public long getQueuedParallelCrafts() {
         long total = 0L;
         for (PendingBatch batch : pendingBatches) {
             if (total > Long.MAX_VALUE - batch.craftCount) {
@@ -966,10 +1000,29 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             }
         }
 
-        boolean nowWorking = formed && !pendingBatches.isEmpty() && lastPauseReason == 0;
+        boolean recentlyProcessed = lastExecutedBatchTick >= 0L
+            && level.getGameTime() - lastExecutedBatchTick <= 6L;
+        boolean nowWorking = formed && lastPauseReason == 0
+            && (!pendingBatches.isEmpty() || recentlyProcessed);
         if (nowWorking != working) {
             working = nowWorking;
             syncBlockState();
+        }
+
+        // Stream lightweight temperature/working state to nearby clients for real-time core & border color animation
+        long nowTick = level.getGameTime();
+        boolean firstSync = lastVisualSyncTick < 0L || !Double.isFinite(lastSyncedTemperature);
+        boolean tempShifted = firstSync || Math.abs(temperature - lastSyncedTemperature) >= 0.12D;
+        boolean stateFlipped = overheated != lastSyncedOverheated
+            || working != lastSyncedWorking
+            || overclocked != lastSyncedOverclocked;
+        if (firstSync || ((stateFlipped || tempShifted) && nowTick - lastVisualSyncTick >= 2L)) {
+            lastSyncedTemperature = temperature;
+            lastSyncedOverheated = overheated;
+            lastSyncedWorking = working;
+            lastSyncedOverclocked = overclocked;
+            lastVisualSyncTick = nowTick;
+            markForUpdate();
         }
     }
 
@@ -1141,6 +1194,15 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             batch.ownedInputs.clear();
             batch.pendingOutputs.addAll(batch.scheduledOutputs);
             batch.processed = true;
+            if (level != null) {
+                long now = level.getGameTime();
+                if (now != lastExecutedBatchTick) {
+                    lastExecutedBatchTick = now;
+                    lastExecutedBatchCrafts = batch.craftCount;
+                } else {
+                    lastExecutedBatchCrafts = Math.max(lastExecutedBatchCrafts, batch.craftCount);
+                }
+            }
             if (overclocked) {
                 pendingProcessingCrafts = pendingProcessingCrafts > Long.MAX_VALUE - batch.craftCount
                     ? Long.MAX_VALUE : pendingProcessingCrafts + batch.craftCount;
@@ -1286,14 +1348,20 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     // ---- Thermal & ECO Smart Cooling Regulation ----
 
     private void tickThermal() {
-        // Transfer manual coolant from our input hatch into ECO's smart cooling tank if installed
+        // Transfer any manually-inserted coolant from input hatch into ECO's smart cooling tank,
+        // respecting the Input Hatch's configured stock ceiling so it never overfills past the user's cap.
         var smart = getSmartCoolingModule();
         var inputHatch = getInputHatch();
         if (smart != null && inputHatch != null && !inputHatch.tank.isEmpty()) {
             FluidStack manual = inputHatch.tank.getFluid();
             if (smart.getMarkedCoolant().isEmpty() || FluidStack.isSameFluidSameComponents(manual, smart.getMarkedCoolant())) {
-                int filled = smart.tank.fill(manual.copy(), IFluidHandler.FluidAction.EXECUTE);
-                if (filled > 0) inputHatch.tank.drain(filled, IFluidHandler.FluidAction.EXECUTE);
+                int cap = (int) Math.min((long) smart.tank.getCapacity(), Math.max(0L, inputHatch.getTargetAmount()));
+                int room = Math.max(0, cap - smart.tank.getFluidAmount());
+                if (room > 0) {
+                    int toMove = Math.min(room, manual.getAmount());
+                    int filled = smart.tank.fill(manual.copyWithAmount(toMove), IFluidHandler.FluidAction.EXECUTE);
+                    if (filled > 0) inputHatch.tank.drain(filled, IFluidHandler.FluidAction.EXECUTE);
+                }
             }
         }
 
@@ -1536,6 +1604,18 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         }
         return SMART_COOLING_AE_PER_TICK;
     }
+    @Override public long getCompatCoolantStockCapMb() {
+        var input = getInputHatch();
+        return input != null ? Math.max(0L, input.getTargetAmount()) : -1L;
+    }
+
+    public void onInputHatchTargetChanged() {
+        var smart = getSmartCoolingModule();
+        if (smart instanceof ISmartCoolingHostBridge bridge) {
+            bridge.neoecoaeCompat$requestImmediateCoolantSync();
+        }
+    }
+
     @Override public Component getCompatSmartCoolingStatusText() {
         if (overheated) return Component.translatable("gui.neoecoae_compat.workstation.status_overheated");
         return switch (lastCoolingProblem) {
@@ -1551,7 +1631,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         wakeGrid();
         if (level != null) {
             long tick = level.getGameTime();
-            if (tick - lastCoolantSyncTick >= 10L) {
+            if (lastCoolantSyncTick < 0L || tick - lastCoolantSyncTick >= 10L) {
                 lastCoolantSyncTick = tick;
                 markForUpdate();
             }
@@ -1613,6 +1693,32 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
 
     private static boolean returnCounterToStorage(KeyCounter counter, MEStorage storage, IActionSource source) {
         return deliverCounterToStorage(counter, storage, source);
+    }
+
+    @Override
+    protected void writeToStream(RegistryFriendlyByteBuf data) {
+        super.writeToStream(data);
+        data.writeBoolean(formed);
+        data.writeBoolean(working);
+        data.writeBoolean(overclocked);
+        data.writeBoolean(overheated);
+        data.writeDouble(temperature);
+    }
+
+    @Override
+    protected boolean readFromStream(RegistryFriendlyByteBuf data) {
+        boolean changed = super.readFromStream(data);
+        boolean prevFormed = this.formed;
+        this.formed = data.readBoolean();
+        this.working = data.readBoolean();
+        this.overclocked = data.readBoolean();
+        this.overheated = data.readBoolean();
+        double syncedTemp = data.readDouble();
+        if (Double.isFinite(syncedTemp)) {
+            this.temperature = syncedTemp;
+        }
+        // Only trigger chunk remesh if multiblock formation changed; temperature updates animate smoothly in BER!
+        return changed || prevFormed != this.formed;
     }
 
     @Override

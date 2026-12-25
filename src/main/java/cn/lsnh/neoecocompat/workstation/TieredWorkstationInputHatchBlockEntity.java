@@ -53,7 +53,7 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
     private BlockPos controllerPos;
     private FluidStack markedCoolant = FluidStack.EMPTY;
     private long targetAmount;
-    private long lastTankSyncTick = Long.MIN_VALUE;
+    private long lastTankSyncTick = -1L;
 
     public final FluidTank tank;
     private final ItemStackHandler upgradeInventory = new ItemStackHandler(1) {
@@ -82,7 +82,7 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
                 setChanged();
                 if (level != null) {
                     long tick = level.getGameTime();
-                    if (tick - lastTankSyncTick >= 10L) {
+                    if (lastTankSyncTick < 0L || tick - lastTankSyncTick >= 10L) {
                         lastTankSyncTick = tick;
                         markForUpdate();
                     }
@@ -139,7 +139,16 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
             targetAmount = bounded;
             setChanged();
             markForUpdate();
+            var c = controller();
+            if (c != null) {
+                c.onInputHatchTargetChanged();
+            }
         }
+    }
+
+    public boolean isControlledBySmartCooling() {
+        var c = controller();
+        return c != null && c.hasSmartCoolingModule();
     }
 
     public void setMarkedCoolant(FluidStack fluid) {
@@ -211,6 +220,12 @@ public class TieredWorkstationInputHatchBlockEntity extends AENetworkedBlockEnti
 
     public void serverTick() {
         if (!(level instanceof ServerLevel serverLevel)) return;
+
+        // When ECO's Smart Cooling Module is installed, hand off all ME coolant pulling to it
+        // (Smart Cooling reads our targetAmount as its stock ceiling so the two never fight).
+        if (isControlledBySmartCooling()) {
+            return;
+        }
 
         // Network Pull Card mode: automatically pull marked (or current tank) coolant from ME network every second
         if (hasNetworkPullCard()) {

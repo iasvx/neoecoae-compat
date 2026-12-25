@@ -554,18 +554,43 @@ class CompatUnitTests {
 
     @Test
     void tieredWorkstationSpecsBlocksAndRecipesDecodeCleanly() throws IOException {
-        // Compact tier: 0.5x energy, 1/4 parallelism of ECO Large (64 / 4096 / 16384 / 65536), 1 card
+        // Compact tier (Plan B smooth curve): 0.5x energy, 64 -> 512 -> 8,192 -> 65,536, 1 card
         assertEquals(0.5D, WorkstationTier.COMPACT.energyMultiplier());
         assertEquals(64, WorkstationTier.COMPACT.baseParallelism());
-        assertEquals(4_096, WorkstationTier.COMPACT.tier2Parallelism());
-        assertEquals(16_384, WorkstationTier.COMPACT.tier6Parallelism());
+        assertEquals(512, WorkstationTier.COMPACT.tier2Parallelism());
+        assertEquals(8_192, WorkstationTier.COMPACT.tier6Parallelism());
         assertEquals(65_536, WorkstationTier.COMPACT.tier9Parallelism());
         assertEquals(1, WorkstationTier.COMPACT.moduleSlots());
 
-        // Mega tier: 2.0x energy, 2.1B max parallelism, 6 cards, 8 capacity cards x +3 rows = 270 slots
+        // Mega tier (Plan B smooth curve): 2.0x energy, 1,024 -> 32,768 -> 4,194,304 -> 2,147,483,647, 6 cards
         assertEquals(2.0D, WorkstationTier.MEGA.energyMultiplier());
+        assertEquals(1_024, WorkstationTier.MEGA.baseParallelism());
+        assertEquals(32_768, WorkstationTier.MEGA.tier2Parallelism());
+        assertEquals(4_194_304, WorkstationTier.MEGA.tier6Parallelism());
         assertEquals(Integer.MAX_VALUE, WorkstationTier.MEGA.tier9Parallelism());
         assertEquals(6, WorkstationTier.MEGA.moduleSlots());
+
+        // Verify ThermalColorPalette monotonic HSV Plan A spectrum & speed scaling
+        double zeroC = cn.dancingsnow.neoecoae.blocks.entity.LargeWorkstationThermal.MIN_TEMPERATURE;
+        int coldRgb = cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleRgb(zeroC, false, 0.0D);
+        int t4Rgb   = cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleRgb(zeroC + 20.0D, false, 0.0D);
+        int t6Rgb   = cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleRgb(zeroC + 50.0D, false, 0.0D);
+        int t9Rgb   = cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleRgb(zeroC + 80.0D, false, 0.0D);
+        // Cold is cyan-blue dominant, T9 is strongly red dominant, and all stops are distinct
+        assertTrue((coldRgb & 0xFF) > ((coldRgb >> 16) & 0xFF), "0°C should be cool cyan-blue");
+        assertTrue(((t9Rgb >> 16) & 0xFF) > (t9Rgb & 0xFF), "80°C should be warm crimson-red");
+        assertNotEquals(coldRgb, t4Rgb);
+        assertNotEquals(t4Rgb, t6Rgb);
+        assertNotEquals(t6Rgb, t9Rgb);
+        assertNotEquals(coldRgb, cn.lsnh.neoecocompat.client.ThermalColorPalette.sampleTrailingRgb(zeroC, false, 0.0D));
+        assertTrue(
+            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC + 80.0D, true, false)
+                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, false)
+        );
+        assertTrue(
+            cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, true, false)
+                > cn.lsnh.neoecocompat.client.ThermalColorPalette.flowSpeedTilesPerSecond(zeroC, false, false)
+        );
         assertEquals(6, WorkstationTier.MEGA.basePatternRows());
         assertEquals(8, WorkstationTier.MEGA.maxCapacityCards());
         assertEquals(4, WorkstationTier.COMPACT.upgradeSlots());

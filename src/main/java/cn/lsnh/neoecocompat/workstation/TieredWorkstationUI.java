@@ -600,6 +600,7 @@ public final class TieredWorkstationUI {
         tag.putBoolean("temperatureEnabled", controller.isTemperatureEnabled());
         tag.putInt("parallel", controller.getMaxBatchParallelism());
         tag.putLong("activeParallel", controller.getActiveParallelCrafts());
+        tag.putLong("queuedParallel", controller.getQueuedParallelCrafts());
         tag.putInt("coolTier", controller.getCurrentCoolingTier());
         tag.putDouble("tempK", controller.getTemperatureKelvin());
         tag.putInt("recoveryTicks", controller.getRecoveryTicks());
@@ -646,6 +647,13 @@ public final class TieredWorkstationUI {
         lines.add(Component.translatable("gui.neoecoae_compat.workstation.parallel_bar_tip",
             DisplayNumbers.grouped(active), DisplayNumbers.grouped(max), String.format("%.1f%%", pct))
             .withStyle(ChatFormatting.AQUA));
+        int batches = st.getInt("batches");
+        long queued = Math.max(0L, st.getLong("queuedParallel"));
+        if (batches > 0 && queued > 0L) {
+            lines.add(Component.translatable("gui.neoecoae_compat.workstation.parallel_queued_line",
+                batches, DisplayNumbers.grouped(queued))
+                .withStyle(ChatFormatting.GRAY));
+        }
         lines.add(Component.translatable("gui.neoecoae_compat.workstation.parallel_tiers_header")
             .withStyle(ChatFormatting.YELLOW));
 
