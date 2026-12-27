@@ -14,6 +14,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -85,6 +86,37 @@ public class TieredWorkstationInterfaceBlock extends Block implements EntityBloc
                 TieredWorkstationStructure.notifyNearbyControllers(serverLevel, pos);
             }
         }
+    }
+
+    @Override
+    protected void neighborChanged(
+        BlockState state,
+        Level level,
+        BlockPos pos,
+        Block neighborBlock,
+        BlockPos neighborPos,
+        boolean movedByPiston
+    ) {
+        super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof TieredWorkstationInterfaceBlockEntity iface) {
+            iface.onNeighborRedstoneChanged();
+        }
+    }
+
+    @Override
+    @Nullable
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(
+        Level level,
+        BlockState state,
+        BlockEntityType<T> blockEntityType
+    ) {
+        if (level.isClientSide) return null;
+        BlockEntityType<TieredWorkstationInterfaceBlockEntity> expected = tier == WorkstationTier.COMPACT
+            ? ModBlockEntities.COMPACT_INTERFACE.get()
+            : ModBlockEntities.MEGA_INTERFACE.get();
+        return blockEntityType == expected
+            ? (lvl, pos, st, be) -> ((TieredWorkstationInterfaceBlockEntity) be).serverTick()
+            : null;
     }
 
     @Override

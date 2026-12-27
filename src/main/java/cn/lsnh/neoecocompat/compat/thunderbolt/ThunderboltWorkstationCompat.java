@@ -5,6 +5,7 @@ import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.KeyCounter;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import cn.lsnh.neoecocompat.NeoEcoCompat;
+import cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationPatternProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModList;
@@ -16,9 +17,10 @@ import java.lang.reflect.Proxy;
 import java.util.UUID;
 
 /**
- * Optional zero-dependency bridge registering Compact & Mega Workstation Pattern Providers
- * with Thunderbolt's BatchProviderAdapters so AE2 / Thunderbolt / AE2LT batch CPUs push full
- * batches instead of falling back to single-craft pushPattern.
+ * Fallback Thunderbolt BatchProviderAdapters registration when TieredWorkstationThunderboltBatchMixin
+ * is not applied (for example in stripped environments or alternate Thunderbolt layouts).
+ * When the direct mixin IS active, TieredWorkstationPatternProvider already implements
+ * IBatchCraftingProvider directly with zero Proxy overhead.
  */
 public final class ThunderboltWorkstationCompat {
     private static final String MOD_ID = "thunderbolt";
@@ -35,9 +37,13 @@ public final class ThunderboltWorkstationCompat {
         }
         try {
             ClassLoader cl = ThunderboltWorkstationCompat.class.getClassLoader();
+            Class<?> batchProviderIface = Class.forName(BATCH_PROVIDER_IFACE, false, cl);
+            if (batchProviderIface.isAssignableFrom(TieredWorkstationPatternProvider.class)) {
+                NeoEcoCompat.LOGGER.info("TieredWorkstationPatternProvider directly implements Thunderbolt IBatchCraftingProvider.");
+                return;
+            }
             Class<?> adaptersCls = Class.forName(ADAPTERS_CLASS, false, cl);
             Class<?> adapterIface = Class.forName(ADAPTER_IFACE, false, cl);
-            Class<?> batchProviderIface = Class.forName(BATCH_PROVIDER_IFACE, false, cl);
             Class<?> jobViewIface = Class.forName(JOB_VIEW_IFACE, false, cl);
             Method craftingIdMethod = jobViewIface.getMethod("craftingId");
 
@@ -59,7 +65,7 @@ public final class ThunderboltWorkstationCompat {
 
             Method register = adaptersCls.getMethod("register", ResourceLocation.class, int.class, adapterIface);
             register.invoke(null, NeoEcoCompat.id("tiered_workstation_batch"), -50, adapterProxy);
-            NeoEcoCompat.LOGGER.info("Registered Thunderbolt batch adapter for Compact & Mega Integrated Working Stations.");
+            NeoEcoCompat.LOGGER.info("Registered fallback Thunderbolt batch adapter for Compact & Mega Integrated Working Stations.");
         } catch (Throwable t) {
             NeoEcoCompat.LOGGER.warn("Could not register Thunderbolt batch adapter: {}", t.toString());
         }
@@ -95,6 +101,9 @@ public final class ThunderboltWorkstationCompat {
                     return provider.isBusy();
                 }
                 if ("getBatchCapacity".equals(name)) {
+                    if (args != null && args.length >= 1 && args[0] instanceof IPatternDetails pattern) {
+                        return provider.getAvailableParallelSlotsForPattern(pattern);
+                    }
                     return (long) provider.eco$getAvailableParallelSlots();
                 }
                 if ("pushPattern".equals(name) && args != null && args.length == 2) {
@@ -107,6 +116,9 @@ public final class ThunderboltWorkstationCompat {
                     UUID jobId = null;
                     if (args.length == 4 && args[3] != null) {
                         jobId = (UUID) craftingIdMethod.invoke(args[3]);
+                    }
+                    if (jobId == null) {
+                        jobId = Ae2tsCompatBridge.currentDispatchOwner();
                     }
                     return pushBatch(provider, pattern, oneCopy, requested, jobId);
                 }
@@ -125,8 +137,7 @@ public final class ThunderboltWorkstationCompat {
     }
 
     /**
-     * Scales one-copy inputs into a single workstation batch and returns leftover unaccepted crafts,
-     * matching NeoECOAE's ECOThunderboltWorkstationBridge contract.
+     * Overflow-safe batch scaling & dispatch matching NeoECOAE / Thunderbolt / AE2TS contracts.
      */
     public static long pushBatch(
         TieredWorkstationPatternProvider provider,
@@ -135,27 +146,7 @@ public final class ThunderboltWorkstationCompat {
         long requested,
         @Nullable UUID jobId
     ) {
-        if (requested <= 0L) return requested;
-        long accepted = Math.min(requested, provider.eco$getAvailableParallelSlots());
-        if (accepted <= 0L) return requested;
-
-        KeyCounter[] totals = new KeyCounter[oneCopy.length];
-        try {
-            for (int slot = 0; slot < oneCopy.length; slot++) {
-                KeyCounter total = new KeyCounter();
-                if (oneCopy[slot] != null) {
-                    for (var entry : oneCopy[slot]) {
-                        total.add(entry.getKey(), Math.multiplyExact(entry.getLongValue(), accepted));
-                    }
-                }
-                totals[slot] = total;
-            }
-        } catch (ArithmeticException overflow) {
-            return requested;
-        }
-        return provider.eco$pushPatternBatch(pattern, totals, accepted, jobId)
-            ? requested - accepted
-            : requested;
+        return provider.pushBatchCopies(pattern, oneCopy, requested, jobId);
     }
 
     private static Object handleObjectMethod(Object proxy, Method method, @Nullable Object[] args) {

@@ -2,6 +2,7 @@ package cn.lsnh.neoecocompat;
 
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
 import cn.dancingsnow.neoecoae.recipe.LargeIntegratedWorkingStationRecipe;
@@ -13,6 +14,9 @@ import cn.dancingsnow.neoecoae.multiblock.placement.MultiBlockRotation;
 import cn.lsnh.neoecocompat.compat.enderio.EnderIOWorkstationCompat;
 import cn.lsnh.neoecocompat.compat.mekanism.MekanismJeiHelper;
 import cn.lsnh.neoecocompat.compat.mekanism.MekanismWorkstationCompat;
+import cn.lsnh.neoecocompat.workstation.DynamicModuleInventory;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationControllerBlockEntity;
+import cn.lsnh.neoecocompat.workstation.TieredWorkstationPatternProvider;
 import cn.lsnh.neoecocompat.workstation.TieredWorkstationStructure;
 import cn.lsnh.neoecocompat.workstation.WorkstationTier;
 import com.enderio.enderio.content.machines.alloy.AlloySmeltingRecipe;
@@ -796,5 +800,146 @@ class CompatUnitTests {
                     "GuideME (" + localeDir + ") missing item_ids mapping for " + itemId);
             }
         }
+    }
+
+    @Test
+    void dynamicModuleInventoryExpandsCompactsAndMigratesLegacyNbt() {
+        var regs = registries();
+        int[] changeCalls = { 0 };
+        DynamicModuleInventory mega = new DynamicModuleInventory(true, () -> changeCalls[0]++);
+        assertEquals(1, mega.getSlots(), "Empty dynamic Mega inventory must expose 1 trailing empty slot");
+        assertEquals(0, mega.getInstalledCount());
+        assertEquals(java.util.Set.of(DynamicModuleInventory.REGULAR_MODULE), mega.getInstalledModuleIds());
+
+        // Real Ender IO + Mekanism cards plus 8 temporary custom modules (total 10 cards > legacy 6-slot cap!)
+        List<net.minecraft.world.item.Item> tempItems = List.of(
+            Items.DIAMOND, Items.EMERALD, Items.GOLD_INGOT, Items.NETHERITE_INGOT,
+            Items.AMETHYST_SHARD, Items.QUARTZ, Items.LAPIS_LAZULI, Items.REDSTONE
+        );
+        List<ResourceLocation> tempModuleIds = new java.util.ArrayList<>();
+        try {
+            List<ItemStack> uniqueCards = new java.util.ArrayList<>();
+            uniqueCards.add(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.ENDERIO_CARD_ID)));
+            uniqueCards.add(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.MEKANISM_CARD_ID)));
+            for (int i = 0; i < tempItems.size(); i++) {
+                ResourceLocation modId = NeoEcoCompat.id("test_dynamic_card_" + i);
+                ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(tempItems.get(i));
+                ECOWorkstationModules.register(100 + i, new ECOWorkstationModules.Module(
+                    modId, itemId, java.util.Set.of(),
+                    net.minecraft.network.chat.Component.literal("Test " + i),
+                    net.minecraft.network.chat.Component.literal("T" + i),
+                    0xFFFFFF, null, null, null, null
+                ));
+                tempModuleIds.add(modId);
+                uniqueCards.add(new ItemStack(tempItems.get(i)));
+            }
+            assertEquals(10, uniqueCards.size());
+
+            // Insert all 10 cards sequentially into the trailing N+1 slot (well past legacy 6-slot cap!)
+            for (int i = 0; i < uniqueCards.size(); i++) {
+                ItemStack card = uniqueCards.get(i);
+                assertTrue(mega.isItemValid(i, card), "Trailing slot " + i + " must accept card " + card);
+                assertTrue(mega.insertItem(i, card.copy(), false).isEmpty());
+                assertEquals(i + 1, mega.getInstalledCount());
+                assertEquals(i + 2, mega.getSlots(), "Dynamic slot count must always equal installed + 1");
+                // Duplicate must be rejected at the new trailing slot
+                assertFalse(mega.isItemValid(i + 1, card), "Duplicate upgrade card must be rejected");
+                assertFalse(mega.insertItem(i + 1, card.copy(), false).isEmpty());
+            }
+            assertEquals(10, mega.getInstalledModuleIds().size());
+            assertEquals(11, mega.getSlots());
+
+            // Extract a card from the middle -> remaining cards compact left with zero gaps
+            ItemStack removed = mega.extractItem(2, 1, false);
+            assertTrue(ItemStack.isSameItem(uniqueCards.get(2), removed));
+            assertEquals(9, mega.getInstalledCount());
+            assertEquals(10, mega.getSlots());
+            assertTrue(ItemStack.isSameItem(uniqueCards.get(3), mega.getStackInSlot(2)), "Cards after removed index must shift left");
+            assertTrue(mega.getStackInSlot(mega.getInstalledCount()).isEmpty(), "Trailing slot must remain empty");
+
+            // Legacy 6-slot ItemStackHandler NBT migration (sparse slots 1 and 5 + duplicate ignored)
+            var legacyHandler = new net.neoforged.neoforge.items.ItemStackHandler(6);
+            legacyHandler.setStackInSlot(1, uniqueCards.get(0).copy());
+            legacyHandler.setStackInSlot(4, uniqueCards.get(0).copy()); // duplicate in legacy save
+            legacyHandler.setStackInSlot(5, uniqueCards.get(uniqueCards.size() - 1).copy());
+            var legacyNbt = legacyHandler.serializeNBT(regs);
+
+            DynamicModuleInventory migrated = new DynamicModuleInventory(true, () -> {});
+            migrated.deserializeNBT(regs, legacyNbt);
+            assertEquals(2, migrated.getInstalledCount(), "Legacy 6-slot NBT should migrate all unique cards");
+            assertEquals(3, migrated.getSlots(), "Migrated dynamic inventory must expose installed + 1 slots");
+            assertTrue(ItemStack.isSameItem(uniqueCards.get(0), migrated.getStackInSlot(0)));
+            assertTrue(ItemStack.isSameItem(uniqueCards.get(uniqueCards.size() - 1), migrated.getStackInSlot(1)));
+            assertTrue(migrated.getStackInSlot(2).isEmpty());
+
+            // Compact fixed 1-slot inventory must never grow past 1 slot
+            DynamicModuleInventory compact = new DynamicModuleInventory(false, () -> {});
+            assertEquals(1, compact.getSlots());
+            assertTrue(compact.insertItem(0, uniqueCards.get(0).copy(), false).isEmpty());
+            assertEquals(1, compact.getSlots());
+            assertEquals(1, compact.getInstalledCount());
+        } finally {
+            for (ResourceLocation modId : tempModuleIds) {
+                ECOWorkstationModules.unregister(modId);
+            }
+        }
+    }
+
+    @Test
+    void batchOverflowClampingAndSegmentedPortionMathAreExact() {
+        // One-copy slot requiring 10 billion mB/units must shrink Mega 2.1B requested copies below Long.MAX_VALUE / 10B
+        KeyCounter slot = new KeyCounter();
+        slot.add(AEItemKey.of(Items.IRON_INGOT), 10_000_000_000L);
+        long safe = TieredWorkstationPatternProvider.clampAcceptedCopiesForOverflow(
+            null, new KeyCounter[] { slot }, Integer.MAX_VALUE
+        );
+        assertEquals(Long.MAX_VALUE / 10_000_000_000L, safe);
+        assertDoesNotThrow(() -> Math.multiplyExact(safe, 10_000_000_000L));
+
+        // Zero or negative requested returns 0
+        assertEquals(0L, TieredWorkstationPatternProvider.clampAcceptedCopiesForOverflow(null, new KeyCounter[] { slot }, 0L));
+
+        // Segmented portionAmount must sum to exact total across chunks even near Long.MAX_VALUE
+        long totalCrafts = Integer.MAX_VALUE;
+        long totalAmount = Long.MAX_VALUE - 12345L;
+        long remCrafts = totalCrafts;
+        long remAmount = totalAmount;
+        long deliveredSum = 0L;
+        long[] chunks = { 500_000_000L, 700_000_000L, 900_000_000L, Long.MAX_VALUE };
+        for (long chunk : chunks) {
+            if (remCrafts <= 0L) break;
+            long step = Math.min(chunk, remCrafts);
+            long out = TieredWorkstationControllerBlockEntity.portionAmount(remAmount, step, remCrafts);
+            assertTrue(out >= 0L && out <= remAmount);
+            deliveredSum += out;
+            remAmount -= out;
+            remCrafts -= step;
+        }
+        assertEquals(0L, remCrafts);
+        assertEquals(0L, remAmount);
+        assertEquals(totalAmount, deliveredSum, "Segmented output portions must sum to exact original total");
+    }
+
+    @Test
+    void energyReserveCoolingClampAndNormalizedBlockingWorkCorrectly() {
+        // Grid reserve prevents drawing below ME idle buffer
+        assertEquals(2_000.0D, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(5_000.0D, 3_000.0D, 1_000.0D), 1e-6);
+        assertEquals(0.0D, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(5_000.0D, 900.0D, 1_000.0D), 1e-6);
+        assertEquals(500.0D, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(500.0D, 10_000.0D, 1_000.0D), 1e-6);
+
+        // Smart cooling demand never exceeds 300 mB/t cap even when needed >> maxDrop
+        assertEquals(300, TieredWorkstationControllerBlockEntity.clampSmartCoolantMb(50.0D, 0.5D));
+        assertEquals(150, TieredWorkstationControllerBlockEntity.clampSmartCoolantMb(0.5D, 1.0D));
+        assertEquals(1, TieredWorkstationControllerBlockEntity.clampSmartCoolantMb(0.0001D, 1.0D));
+
+        // Blocking counter lookup normalizes via dropSecondary() and ignores zero entries
+        ItemStack damagedPick = new ItemStack(Items.IRON_PICKAXE);
+        damagedPick.setDamageValue(25);
+        KeyCounter owned = new KeyCounter();
+        owned.add(AEItemKey.of(damagedPick), 1L);
+        AEKey normalizedPick = AEItemKey.of(Items.IRON_PICKAXE).dropSecondary();
+        assertTrue(TieredWorkstationControllerBlockEntity.counterContainsNormalized(owned, java.util.Set.of(normalizedPick)));
+        owned.remove(AEItemKey.of(damagedPick), 1L);
+        assertFalse(TieredWorkstationControllerBlockEntity.counterContainsNormalized(owned, java.util.Set.of(normalizedPick)));
     }
 }

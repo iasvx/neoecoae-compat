@@ -12,6 +12,7 @@ import cn.dancingsnow.neoecoae.gui.crafting.CraftingTooltipCard;
 import cn.dancingsnow.neoecoae.gui.theme.AETextures;
 import cn.dancingsnow.neoecoae.gui.theme.ECOIcon;
 import cn.dancingsnow.neoecoae.gui.workstation.WorkstationTextures;
+import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.lsnh.neoecocompat.NeoEcoCompat;
 import com.lowdragmc.lowdraglib2.gui.slot.ItemHandlerSlot;
 import com.lowdragmc.lowdraglib2.gui.sync.bindings.impl.DataBindingBuilder;
@@ -46,6 +47,8 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
+import net.neoforged.neoforge.items.ItemStackHandler;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,15 +57,20 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
- * Polished ECO/AE2-style ModularUI for Compact (1 card slot) & Mega (6 card slots)
+ * Polished ECO/AE2-style ModularUI for Compact (1 card slot) & Mega (dynamic installed + 1 auto-expanding card slots)
  * Integrated Working Station controllers.
  * Features ECO Parallelism Occupancy Bar, bottom-right 3-row scrollable Task Queue,
- * HostSideButtonBar controls, live thermometer, twin fluid gauges, and PCB module rack.
+ * HostSideButtonBar controls, live thermometer, twin fluid gauges, and dynamic PCB module rack.
  */
 public final class TieredWorkstationUI {
     private static final int WIDTH = 248;
-    private static final int HEIGHT = 214;
+    private static final int COMPACT_HEIGHT = 214;
+    private static final int MEGA_Y_OFFSET = 18;
+    private static final int MEGA_HEIGHT = COMPACT_HEIGHT + MEGA_Y_OFFSET;
     private static final int QUEUE_ROWS = 3;
+    private static final int MEGA_MODULE_COLS = 9;
+    private static final int MEGA_MODULE_VISIBLE_ROWS = 2;
+    private static final int MEGA_MODULE_VIEWPORT = MEGA_MODULE_COLS * MEGA_MODULE_VISIBLE_ROWS; // 18
 
     private static final ResourceLocation ATLAS_COMPACT =
         NeoEcoCompat.id("textures/gui/tiered_workstation_compact.png");
@@ -78,23 +86,38 @@ public final class TieredWorkstationUI {
     public static ModularUI create(TieredWorkstationControllerBlockEntity controller, Player player) {
         WorkstationTier tier = controller.getTier();
         boolean isMega = tier == WorkstationTier.MEGA;
+        boolean isClient = player.level().isClientSide;
+        int yOff = isMega ? MEGA_Y_OFFSET : 0;
+        int height = isMega ? MEGA_HEIGHT : COMPACT_HEIGHT;
         int accentArgb = 0xFF000000 | tier.accentColor();
 
         UIElement root = new UIElement();
-        root.layout(l -> l.width(WIDTH).height(HEIGHT).paddingAll(0));
+        root.layout(l -> l.width(WIDTH).height(height).paddingAll(0));
         root.setOverflowVisible(true);
         root.style(s -> s.backgroundTexture(
-            SpriteTexture.of(isMega ? ATLAS_MEGA : ATLAS_COMPACT).setSprite(0, 0, WIDTH, HEIGHT)
+            SpriteTexture.of(isMega ? ATLAS_MEGA : ATLAS_COMPACT).setSprite(0, 0, WIDTH, height)
         ));
 
-        // ---- Live synced telemetry & task queue state ----
+        // ---- Live synced telemetry, module scroll & task queue state ----
         final int[] scrollOffset = { 0 };
+        final int[] moduleRowOffset = { 0 };
+        final int[] lastInstalledCount = { controller.getInstalledModuleCount() };
         final CompoundTag[] liveState = { snapshot(controller, 0) };
 
         BindableValue<Integer> offsetSync = new BindableValue<>(0);
         offsetSync.setDisplay(false);
         offsetSync.bind(DataBindingBuilder.intValC2S(val -> scrollOffset[0] = Math.max(0, val)).build());
         root.addChild(offsetSync);
+
+        BindableValue<Integer> moduleOffsetSync = new BindableValue<>(0);
+        moduleOffsetSync.setDisplay(false);
+        if (isMega) {
+            moduleOffsetSync.bind(DataBindingBuilder.intValC2S(val -> {
+                int maxRow = Math.max(0, (controller.getDynamicModuleInventory().getSlots() + MEGA_MODULE_COLS - 1) / MEGA_MODULE_COLS - MEGA_MODULE_VISIBLE_ROWS);
+                moduleRowOffset[0] = Math.clamp(val, 0, maxRow);
+            }).build());
+            root.addChild(moduleOffsetSync);
+        }
 
         RPCEmitter returnTaskRpc = root.addRPCEvent(RPCEventBuilder.simple(UUID.class, id -> {
             if (id != null && !controller.isRemoved()) {
@@ -151,24 +174,137 @@ public final class TieredWorkstationUI {
         addTooltip(parallelBar, () -> buildParallelTooltip(tier, liveState[0]));
         root.addChild(parallelBar);
 
-        // ---- Upgrade Module Bay (x=7..171, y=84..122) ----
-        root.addChild(text(
-            Component.translatable("gui.neoecoae_compat.workstation.module_slots_label", tier.moduleSlots()),
-            12, 88, 154, 9, TEXT_MUTED, 7
-        ));
-        IItemHandlerModifiable modInv = controller.getModuleInventory();
-        int slots = tier.moduleSlots();
-        for (int i = 0; i < slots; i++) {
-            final int slotIdx = i;
-            int sx = isMega ? (19 + i * 24) : 81;
-            ItemSlot slot = new ItemSlot(new ItemHandlerSlot(modInv, slotIdx) {
+        // ---- Upgrade Module Bay ----
+        TextElement moduleLabel = text(
+            isMega
+                ? Component.translatable("gui.neoecoae_compat.workstation.module_slots_dynamic", 0, 1)
+                : Component.translatable("gui.neoecoae_compat.workstation.module_slots_label", tier.moduleSlots()),
+            isMega ? 10 : 12, isMega ? 87 : 88, isMega ? 124 : 154, 9, TEXT_MUTED, 7
+        );
+        root.addChild(moduleLabel);
+
+        TextElement moduleScrollLabel = null;
+        final List<ItemSlot> megaSlots = new ArrayList<>(isMega ? MEGA_MODULE_VIEWPORT : 0);
+
+        if (isMega) {
+            moduleScrollLabel = text(Component.empty(), 134, 87, 34, 9, 0xFFC898FF, 7);
+            moduleScrollLabel.textStyle(ts -> ts.textAlignHorizontal(Horizontal.RIGHT));
+            root.addChild(moduleScrollLabel);
+
+            DynamicModuleInventory dynInv = controller.getDynamicModuleInventory();
+            // Client uses a plain 18-slot mirror so vanilla ContainerSetSlotPacket updates never collide with server-side compaction!
+            IItemHandlerModifiable viewportHandler = isClient
+                ? new ItemStackHandler(MEGA_MODULE_VIEWPORT) {
+                    @Override public int getSlotLimit(int slot) { return 1; }
+                }
+                : new ViewportModuleHandler(dynInv, moduleRowOffset);
+
+            // Dynamic slot backdrop + trailing '+' indicator + optional scrollbar (when visible > 18)
+            UIElement moduleBayCanvas = new UIElement() {
+                @Override
+                public void drawBackgroundAdditional(GUIContext context) {
+                    int visible = Math.max(1, liveState[0].getInt("moduleSlots"));
+                    int installed = Math.max(0, visible - 1);
+                    int totalRows = (visible + MEGA_MODULE_COLS - 1) / MEGA_MODULE_COLS;
+                    int maxRowOff = Math.max(0, totalRows - MEGA_MODULE_VISIBLE_ROWS);
+                    int rowOff = Math.clamp(moduleRowOffset[0], 0, maxRowOff);
+
+                    int bx = (int) getPositionX();
+                    int by = (int) getPositionY();
+                    int gLeft = bx - 6;
+                    int gTop = by - 84;
+
+                    for (int viewIdx = 0; viewIdx < MEGA_MODULE_VIEWPORT; viewIdx++) {
+                        int backingIdx = rowOff * MEGA_MODULE_COLS + viewIdx;
+                        if (backingIdx >= visible) break;
+                        int[] boxPos = megaSlotBoxOrigin(viewIdx, visible);
+                        int sx = gLeft + boxPos[0];
+                        int sy = gTop + boxPos[1];
+                        boolean isPlusSlot = backingIdx == installed;
+                        drawDynamicDarkSlot(context, sx, sy, accentArgb, isPlusSlot);
+                    }
+
+                    if (maxRowOff > 0) {
+                        int trackX = gLeft + 169;
+                        int trackY = gTop + 98;
+                        int trackH = 38;
+                        context.graphics.fill(trackX, trackY, trackX + 2, trackY + trackH, 0xFF282C3E);
+                        int thumbH = Math.max(10, trackH * MEGA_MODULE_VISIBLE_ROWS / totalRows);
+                        int thumbY = (int) Math.round((trackH - thumbH) * (double) rowOff / maxRowOff);
+                        context.graphics.fill(trackX, trackY + thumbY, trackX + 2, trackY + thumbY + thumbH, accentArgb);
+                    }
+                }
+            };
+            moduleBayCanvas.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(6).top(84).width(166).height(56));
+            moduleBayCanvas.addEventListener(UIEvents.MOUSE_WHEEL, e -> {
+                int visible = Math.max(1, liveState[0].getInt("moduleSlots"));
+                int totalRows = (visible + MEGA_MODULE_COLS - 1) / MEGA_MODULE_COLS;
+                int maxRowOff = Math.max(0, totalRows - MEGA_MODULE_VISIBLE_ROWS);
+                if (maxRowOff > 0 && e.deltaY != 0) {
+                    int next = Math.clamp(moduleRowOffset[0] + (e.deltaY > 0 ? -1 : 1), 0, maxRowOff);
+                    if (next != moduleRowOffset[0]) {
+                        moduleRowOffset[0] = next;
+                        moduleOffsetSync.setValue(next);
+                        refreshMegaModuleSlots(megaSlots, visible, next);
+                    }
+                    e.stopImmediatePropagation();
+                }
+            });
+            root.addChild(moduleBayCanvas);
+
+            for (int i = 0; i < MEGA_MODULE_VIEWPORT; i++) {
+                final int viewIdx = i;
+                ItemSlot slot = new ItemSlot(new ItemHandlerSlot(viewportHandler, viewIdx) {
+                    @Override
+                    public int getMaxStackSize(ItemStack stack) { return 1; }
+
+                    @Override
+                    public boolean isActive() {
+                        int visible = isClient
+                            ? Math.max(1, liveState[0].getInt("moduleSlots"))
+                            : dynInv.getSlots();
+                        return moduleRowOffset[0] * MEGA_MODULE_COLS + viewIdx < visible;
+                    }
+
+                    @Override
+                    public boolean mayPlace(ItemStack stack) {
+                        if (!isActive() || stack.isEmpty() || !LargeWorkstationModule.isUpgradeCard(stack)) {
+                            return false;
+                        }
+                        if (!isClient) {
+                            return dynInv.isItemValid(moduleRowOffset[0] * MEGA_MODULE_COLS + viewIdx, stack);
+                        }
+                        return true;
+                    }
+                });
+                slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
+                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(-10000).top(-10000).width(16).height(16));
+                slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
+                    int visible = Math.max(1, liveState[0].getInt("moduleSlots"));
+                    int backingIdx = moduleRowOffset[0] * MEGA_MODULE_COLS + viewIdx;
+                    if (backingIdx < visible && viewportHandler.getStackInSlot(viewIdx).isEmpty()) {
+                        e.hoverTooltips = new HoverTooltips(
+                            List.of(
+                                Component.translatable("gui.neoecoae.workstation.module_slot_empty").withStyle(ChatFormatting.GRAY),
+                                Component.translatable("gui.neoecoae_compat.workstation.module_slot_dynamic_tip").withStyle(ChatFormatting.LIGHT_PURPLE)
+                            ),
+                            null, null, null
+                        );
+                    }
+                });
+                megaSlots.add(slot);
+                root.addChild(slot);
+            }
+        } else {
+            IItemHandlerModifiable modInv = controller.getModuleInventory();
+            ItemSlot slot = new ItemSlot(new ItemHandlerSlot(modInv, 0) {
                 @Override
                 public int getMaxStackSize(ItemStack stack) { return 1; }
             });
             slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(sx).top(101).width(16).height(16));
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(81).top(101).width(16).height(16));
             slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
-                if (modInv.getStackInSlot(slotIdx).isEmpty()) {
+                if (modInv.getStackInSlot(0).isEmpty()) {
                     e.hoverTooltips = new HoverTooltips(
                         List.of(Component.translatable("gui.neoecoae.workstation.module_slot_empty").withStyle(ChatFormatting.GRAY)),
                         null, null, null
@@ -215,7 +351,7 @@ public final class TieredWorkstationUI {
                 context.graphics.fillGradient(x, bottom - fillH, x + w - 1, bottom, topColor, botColor);
             }
         };
-        thermometer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(179).top(80).width(6).height(44));
+        thermometer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(179).top(80).width(6).height(44 + yOff));
         thermometer.addEventListener(UIEvents.HOVER_TOOLTIPS, e ->
             e.hoverTooltips = buildEcoTemperatureCard(liveState[0]));
         root.addChild(thermometer);
@@ -239,7 +375,7 @@ public final class TieredWorkstationUI {
                 }
             }
         };
-        energyBar.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(191).top(80).width(6).height(44));
+        energyBar.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(191).top(80).width(6).height(44 + yOff));
         addTooltip(energyBar, () -> buildEnergyTooltip(tier, liveState[0]));
         root.addChild(energyBar);
 
@@ -250,7 +386,7 @@ public final class TieredWorkstationUI {
         inputTank.setAllowClickDrained(false);
         inputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
         inputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
-        inputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(202).top(79).width(16).height(46));
+        inputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(202).top(79).width(16).height(46 + yOff));
         root.addChild(inputTank);
 
         FluidSlot outputTank = new FluidSlot();
@@ -259,7 +395,7 @@ public final class TieredWorkstationUI {
         outputTank.setAllowClickDrained(false);
         outputTank.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
         outputTank.slotStyle(s -> s.fillDirection(FillDirection.DOWN_TO_UP));
-        outputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(222).top(79).width(16).height(46));
+        outputTank.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(222).top(79).width(16).height(46 + yOff));
         root.addChild(outputTank);
 
         // ---- Bottom Right: ECO 3-Row Scrollable Task Queue (x=178, y=133, w=61, h=71) ----
@@ -288,10 +424,12 @@ public final class TieredWorkstationUI {
                         int ry = by + i * 24;
                         boolean processed = entry.getBoolean("processed");
                         boolean awaiting = entry.getBoolean("awaitingModule");
+                        boolean returning = entry.getBoolean("returning");
                         boolean current = entry.getBoolean("current");
 
                         // Status LED stripe on left of row
-                        int led = awaiting ? 0xFFFF5555 : (processed || current ? 0xFF55FF55 : 0xFFFFD84A);
+                        int led = awaiting ? 0xFFFF5555
+                            : (returning ? 0xFFFF9840 : (processed || current ? 0xFF55FF55 : 0xFFFFD84A));
                         context.graphics.fill(bx + 2, ry + 3, bx + 4, ry + 20, led);
 
                         // Output item icon (or colored fluid/chemical emblem)
@@ -324,7 +462,7 @@ public final class TieredWorkstationUI {
                     maxOff > 0 ? accentArgb : 0xFF9EA4BC);
             }
         };
-        queueContainer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133).width(61).height(71));
+        queueContainer.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133 + yOff).width(61).height(71));
         queueContainer.addEventListener(UIEvents.MOUSE_WHEEL, e -> {
             int total = liveState[0].getCompound("queue").getInt("total");
             int maxOff = Math.max(0, total - QUEUE_ROWS);
@@ -343,7 +481,7 @@ public final class TieredWorkstationUI {
         for (int rowIdx = 0; rowIdx < QUEUE_ROWS; rowIdx++) {
             final int idx = rowIdx;
             UIElement rowHit = new UIElement();
-            rowHit.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133 + idx * 24).width(55).height(23));
+            rowHit.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(178).top(133 + yOff + idx * 24).width(55).height(23));
             rowHit.addEventListener(UIEvents.MOUSE_DOWN, e -> {
                 if (e.button == 1) { // Right-click blocked task to return inputs to ME
                     ListTag list = liveState[0].getCompound("queue").getList("tasks", Tag.TAG_COMPOUND);
@@ -375,6 +513,8 @@ public final class TieredWorkstationUI {
                     DisplayNumbers.grouped(entry.getLong("count"))).withStyle(ChatFormatting.AQUA));
                 if (entry.getBoolean("awaitingModule")) {
                     tip.add(Component.translatable("gui.neoecoae_compat.workstation.pause_module").withStyle(ChatFormatting.RED));
+                } else if (entry.getBoolean("returning")) {
+                    tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_returning").withStyle(ChatFormatting.GOLD));
                 } else if (entry.getBoolean("processed")) {
                     tip.add(Component.translatable("gui.neoecoae_compat.workstation.queue_delivering").withStyle(ChatFormatting.GREEN));
                 } else if (entry.getBoolean("current")) {
@@ -398,7 +538,7 @@ public final class TieredWorkstationUI {
                 slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
                 slot.slotStyle(s -> s.isPlayerSlot(true));
                 int x = 8 + col * 18;
-                int y = 132 + row * 18;
+                int y = 132 + yOff + row * 18;
                 slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
                 root.addChild(slot);
             }
@@ -408,7 +548,8 @@ public final class TieredWorkstationUI {
             slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
             slot.slotStyle(s -> s.isPlayerSlot(true));
             int x = 8 + col * 18;
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(190).width(16).height(16));
+            int y = 190 + yOff;
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
             root.addChild(slot);
         }
 
@@ -425,6 +566,7 @@ public final class TieredWorkstationUI {
         root.addChild(HostSideButtonBar.left(sideButtons.toArray(UIElement[]::new)));
 
         // ---- Sync listener ----
+        final TextElement finalScrollLabel = moduleScrollLabel;
         Runnable refreshTexts = () -> {
             CompoundTag data = liveState[0];
             boolean formed = data.getBoolean("formed");
@@ -434,6 +576,37 @@ public final class TieredWorkstationUI {
             int coolTier = data.getInt("coolTier");
             double tempK = data.contains("tempK") ? data.getDouble("tempK") : LargeWorkstationThermal.MIN_TEMPERATURE;
             int pause = data.getInt("pause");
+
+            if (isMega) {
+                int visibleSlots = Math.max(1, data.getInt("moduleSlots"));
+                int installed = Math.max(0, data.getInt("installedModules"));
+                int totalRows = (visibleSlots + MEGA_MODULE_COLS - 1) / MEGA_MODULE_COLS;
+                int maxRowOff = Math.max(0, totalRows - MEGA_MODULE_VISIBLE_ROWS);
+                int nextOff = Math.clamp(moduleRowOffset[0], 0, maxRowOff);
+                // When installing a card pushes the trailing +1 slot past the bottom row, auto-scroll to keep +1 visible.
+                if (installed > lastInstalledCount[0] && maxRowOff > 0
+                    && installed >= (nextOff + MEGA_MODULE_VISIBLE_ROWS) * MEGA_MODULE_COLS) {
+                    nextOff = maxRowOff;
+                }
+                lastInstalledCount[0] = installed;
+                if (nextOff != moduleRowOffset[0]) {
+                    moduleRowOffset[0] = nextOff;
+                    if (isClient) {
+                        moduleOffsetSync.setValue(nextOff);
+                    }
+                }
+                moduleLabel.setText(Component.translatable(
+                    "gui.neoecoae_compat.workstation.module_slots_dynamic",
+                    installed,
+                    visibleSlots
+                ));
+                if (finalScrollLabel != null) {
+                    finalScrollLabel.setText(maxRowOff > 0
+                        ? Component.literal((nextOff + 1) + "/" + (maxRowOff + 1))
+                        : Component.empty());
+                }
+                refreshMegaModuleSlots(megaSlots, visibleSlots, nextOff);
+            }
 
             formedBadge.setText(Component.translatable(formed
                 ? "gui.neoecoae_compat.workstation.formed"
@@ -623,8 +796,112 @@ public final class TieredWorkstationUI {
         tag.putLong("chargeRate", controller.getMaxBufferChargePerTick());
         tag.putBoolean("fluxAvail", controller.hasFluxStorageSupport());
         tag.putBoolean("fePref", controller.isFePreferred());
+        tag.putInt("installedModules", controller.getInstalledModuleCount());
+        tag.putInt("moduleSlots", controller.getDynamicModuleInventory().getSlots());
         tag.put("queue", controller.buildTasksSnapshot(queueOffset, QUEUE_ROWS));
         return tag;
+    }
+
+    private static int[] megaSlotBoxOrigin(int viewIdx, int visibleTotal) {
+        if (visibleTotal <= MEGA_MODULE_COLS) {
+            int startX = 89 - (visibleTotal * 18) / 2;
+            return new int[] { startX + viewIdx * 18, 109 };
+        }
+        int row = viewIdx / MEGA_MODULE_COLS;
+        int col = viewIdx % MEGA_MODULE_COLS;
+        return new int[] { 7 + col * 18, 98 + row * 20 };
+    }
+
+    private static void refreshMegaModuleSlots(List<ItemSlot> megaSlots, int visibleTotal, int rowOffset) {
+        for (int i = 0; i < megaSlots.size(); i++) {
+            ItemSlot slot = megaSlots.get(i);
+            int backingIdx = rowOffset * MEGA_MODULE_COLS + i;
+            if (backingIdx < visibleTotal) {
+                int[] box = megaSlotBoxOrigin(i, visibleTotal);
+                int itemX = box[0] + 1;
+                int itemY = box[1] + 1;
+                slot.setDisplay(true);
+                slot.layout(l -> l.left(itemX).top(itemY));
+                slot.updateSlotPosition();
+            } else {
+                slot.setDisplay(false);
+                slot.layout(l -> l.left(-10000).top(-10000));
+                slot.updateSlotPosition();
+            }
+        }
+    }
+
+    private static void drawDynamicDarkSlot(GUIContext context, int x, int y, int accentArgb, boolean isPlusSlot) {
+        int bg = isPlusSlot ? 0xFF282B3B : 0xFF2C3040;
+        int tl = 0xFF12141E;
+        int br = isPlusSlot ? 0xFF6A5894 : 0xFF565C76;
+        context.graphics.fill(x, y, x + 18, y + 18, bg);
+        context.graphics.fill(x, y, x + 17, y + 1, tl);
+        context.graphics.fill(x, y, x + 1, y + 17, tl);
+        context.graphics.fill(x + 1, y + 17, x + 18, y + 18, br);
+        context.graphics.fill(x + 17, y + 1, x + 18, y + 18, br);
+        // 4 subtle accent corner dots
+        context.graphics.fill(x + 1, y + 1, x + 2, y + 2, accentArgb);
+        context.graphics.fill(x + 16, y + 1, x + 17, y + 2, accentArgb);
+        context.graphics.fill(x + 1, y + 16, x + 2, y + 17, accentArgb);
+        context.graphics.fill(x + 16, y + 16, x + 17, y + 17, accentArgb);
+        if (isPlusSlot) {
+            int plusCol = 0x88C898FF;
+            context.graphics.fill(x + 8, y + 5, x + 10, y + 13, plusCol);
+            context.graphics.fill(x + 5, y + 8, x + 13, y + 10, plusCol);
+        }
+    }
+
+    private static final class ViewportModuleHandler implements IItemHandlerModifiable {
+        private final DynamicModuleInventory backing;
+        private final int[] rowOffset;
+
+        private ViewportModuleHandler(DynamicModuleInventory backing, int[] rowOffset) {
+            this.backing = backing;
+            this.rowOffset = rowOffset;
+        }
+
+        private int map(int viewSlot) {
+            return Math.max(0, rowOffset[0]) * MEGA_MODULE_COLS + viewSlot;
+        }
+
+        @Override
+        public int getSlots() {
+            return MEGA_MODULE_VIEWPORT;
+        }
+
+        @Override
+        @NotNull
+        public ItemStack getStackInSlot(int slot) {
+            return backing.getStackInSlot(map(slot));
+        }
+
+        @Override
+        public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+            backing.setStackInSlot(map(slot), stack);
+        }
+
+        @Override
+        @NotNull
+        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return backing.insertItem(map(slot), stack, simulate);
+        }
+
+        @Override
+        @NotNull
+        public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return backing.extractItem(map(slot), amount, simulate);
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return 1;
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return backing.isItemValid(map(slot), stack);
+        }
     }
 
     private static String tierTag(int coolingTier) {

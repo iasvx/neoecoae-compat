@@ -88,6 +88,7 @@ public enum WorkstationTier {
     public int tier6Parallelism() { return tier6Parallelism; }
     public int tier9Parallelism() { return tier9Parallelism; }
     public int moduleSlots() { return moduleSlots; }
+    public boolean hasDynamicModuleSlots() { return this == MEGA; }
     public long maxPowerStorage() { return maxPowerStorage; }
     public int basePatternRows() { return basePatternRows; }
     public int maxCapacityCards() { return maxCapacityCards; }

@@ -13,6 +13,12 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+sourceSets {
+    apiStubs {
+        java.srcDir 'src/apiStubs/java'
+    }
+}
+
 repositories {
     mavenLocal()
     mavenCentral()
@@ -62,6 +68,12 @@ repositories {
 }
 
 dependencies {
+    apiStubsCompileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}") {
+        version { strictly(ae2_version) }
+    }
+    compileOnly sourceSets.apiStubs.output
+    testCompileOnly sourceSets.apiStubs.output
+
     compileOnly("maven.modrinth:neoecoae:${neoecoae_modrinth_version}") { transitive = false }
     compileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}") {
         version { strictly(ae2_version) }
@@ -104,6 +116,7 @@ dependencies {
 
 neoForge {
     version = project.neo_version
+    addModdingDependenciesTo(sourceSets.apiStubs)
 
     parchment {
         mappingsVersion = project.parchment_mappings_version

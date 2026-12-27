@@ -17,8 +17,12 @@ import appeng.core.definitions.AEItems;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.util.inv.AppEngInternalInventory;
 import appeng.util.inv.filter.IAEItemFilter;
+import cn.dancingsnow.neoecoae.api.me.diagnostics.ECOProcessingTargetProvider;
 import cn.dancingsnow.neoecoae.api.me.provider.ECOParallelCraftingProvider;
+import cn.dancingsnow.neoecoae.integration.ae2.AE2PatternIntrospection;
+import cn.dancingsnow.neoecoae.integration.extendedaeplus.ECOExtendedAEPlusBlocking;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipes;
+import cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge;
 import cn.lsnh.neoecocompat.mixin.PatternProviderLogicInvoker;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -33,10 +37,11 @@ import java.util.UUID;
 
 /**
  * PatternProviderLogic for Compact (base 27, +4 cards x 9 = 63) and Mega (base 54, +8 cards x 27 = 270).
- * Implements ECOParallelCraftingProvider for massive batched dispatch (up to 2,147,483,647 on Mega!).
+ * Implements ECOParallelCraftingProvider & ECOProcessingTargetProvider, plus optional direct
+ * Thunderbolt IBatchCraftingProvider and AE2 Time Tech EulerBatchDispatch$Receiver via gated mixins.
  */
 public final class TieredWorkstationPatternProvider extends PatternProviderLogic
-    implements ECOParallelCraftingProvider, IUpgradeableObject {
+    implements ECOParallelCraftingProvider, IUpgradeableObject, ECOProcessingTargetProvider {
 
     private final TieredWorkstationInterfaceBlockEntity host;
     private final WorkstationTier tier;
@@ -47,8 +52,11 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     private Set<IPatternDetails> compatiblePatternSet = Set.of();
     private boolean dirty = true;
     private Object lastRecipes;
+    private long lastReloadGeneration = -1L;
     @Nullable
     private TieredWorkstationControllerBlockEntity lastController;
+    @Nullable
+    private Target processingTarget;
 
     public TieredWorkstationPatternProvider(TieredWorkstationInterfaceBlockEntity host, WorkstationTier tier) {
         super(host.getMainNode(), host, tier.maxPatternSlots());
@@ -77,6 +85,12 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     }
 
     public WorkstationTier getTier() { return tier; }
+
+    @Override
+    @Nullable
+    public Target neoecoae$getProcessingTarget() {
+        return processingTarget;
+    }
 
     @Override
     public InternalInventory getPatternInv() {
@@ -142,6 +156,11 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         ICraftingProvider.requestUpdate(host.getMainNode());
     }
 
+    public void onMainNodeStateChanged() {
+        dirty = true;
+        ICraftingProvider.requestUpdate(host.getMainNode());
+    }
+
     @Override
     public void readFromNBT(CompoundTag tag, HolderLookup.Provider registries) {
         super.readFromNBT(tag, registries);
@@ -184,7 +203,8 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
             return List.of();
         }
         Object recipes = LargeWorkstationRecipes.getSupportedRecipes(host.getLevel());
-        if (!dirty && lastController == controller && lastRecipes == recipes) {
+        long reloadGen = AE2PatternIntrospection.reloadGeneration();
+        if (!dirty && lastController == controller && lastRecipes == recipes && lastReloadGeneration == reloadGen) {
             return compatiblePatterns;
         }
         List<IPatternDetails> result = new ArrayList<>();
@@ -201,6 +221,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         compatiblePatternSet = new HashSet<>(result);
         lastController = controller;
         lastRecipes = recipes;
+        lastReloadGeneration = reloadGen;
         dirty = false;
         return compatiblePatterns;
     }
@@ -209,7 +230,8 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     public boolean pushPattern(IPatternDetails pattern, KeyCounter[] inputs) {
         var controller = host.controller();
         if (!canDispatch(controller, pattern)) return false;
-        boolean accepted = controller.acceptPattern(pattern, inputs, true);
+        UUID jobId = Ae2tsCompatBridge.currentDispatchOwner();
+        boolean accepted = controller.acceptPattern(pattern, inputs, jobId, host.getBlockPos(), true);
         if (accepted) {
             onPatternAccepted(pattern);
         }
@@ -226,6 +248,25 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         return controller.getMaxBatchParallelism();
     }
 
+    /**
+     * Pattern-aware capacity query used by AE2 Time Tech (EulerBatchDispatch$Receiver) and
+     * Thunderbolt Core (IBatchCraftingProvider) so capacity matches canDispatch() exactly.
+     */
+    public long getAvailableParallelSlotsForPattern(@Nullable IPatternDetails pattern) {
+        var controller = host.controller();
+        if (controller == null || !host.getMainNode().isActive() || !controller.canAcceptPattern()
+            || isCraftingLocked()) {
+            return 0L;
+        }
+        if (pattern == null) {
+            return getAvailablePatterns().isEmpty() ? 0L : controller.getMaxBatchParallelism();
+        }
+        if (!canDispatch(controller, pattern)) {
+            return 0L;
+        }
+        return controller.getMaxBatchParallelism();
+    }
+
     @Override
     public boolean eco$pushPatternBatch(
         IPatternDetails pattern,
@@ -235,11 +276,109 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     ) {
         var controller = host.controller();
         if (!canDispatch(controller, pattern)) return false;
-        boolean accepted = controller.acceptPatternBatch(pattern, inputTotal, craftCount, craftingJobId);
+        UUID effectiveJobId = craftingJobId != null ? craftingJobId : Ae2tsCompatBridge.currentDispatchOwner();
+        boolean accepted = controller.acceptPatternBatch(
+            pattern, inputTotal, craftCount, effectiveJobId, host.getBlockPos()
+        );
         if (accepted) {
             onPatternAccepted(pattern);
         }
         return accepted;
+    }
+
+    /**
+     * Clamps requested batch copies against Long.MAX_VALUE overflow on every one-copy input and output
+     * entry, so Mega's 2.1B parallelism ceiling never causes repeated ArithmeticException rejections.
+     */
+    public static long clampAcceptedCopiesForOverflow(
+        @Nullable IPatternDetails pattern,
+        @Nullable KeyCounter[] oneCopySlots,
+        long requested
+    ) {
+        if (requested <= 0L) return 0L;
+        long maxSafe = requested;
+        if (oneCopySlots != null) {
+            for (KeyCounter slot : oneCopySlots) {
+                if (slot == null) continue;
+                for (var entry : slot) {
+                    long amt = entry.getLongValue();
+                    if (amt > 1L) {
+                        maxSafe = Math.min(maxSafe, Long.MAX_VALUE / amt);
+                    }
+                }
+            }
+        }
+        if (pattern != null) {
+            var outputs = pattern.getOutputs();
+            if (outputs != null) {
+                for (GenericStack out : outputs) {
+                    if (out != null && out.amount() > 1L) {
+                        maxSafe = Math.min(maxSafe, Long.MAX_VALUE / out.amount());
+                    }
+                }
+            }
+        }
+        return Math.max(0L, maxSafe);
+    }
+
+    /**
+     * Overflow-safe, exception-safe batch push shared by AE2TS EulerBatchDispatch$Receiver and
+     * Thunderbolt IBatchCraftingProvider. Never throws RuntimeException and always returns leftover
+     * copies in [0, requestedCopies] (required by AE2TS ExactCpuJob to avoid dispatchFailed latch-up).
+     */
+    public long pushBatchCopies(
+        @Nullable IPatternDetails pattern,
+        @Nullable KeyCounter[] oneCopySlots,
+        long requestedCopies,
+        @Nullable UUID jobId
+    ) {
+        if (requestedCopies <= 0L) return 0L;
+        if (pattern == null || oneCopySlots == null) return requestedCopies;
+        try {
+            long available = getAvailableParallelSlotsForPattern(pattern);
+            long accepted = Math.min(requestedCopies, available);
+            accepted = clampAcceptedCopiesForOverflow(pattern, oneCopySlots, accepted);
+            if (accepted <= 0L) return requestedCopies;
+
+            UUID effectiveJobId = jobId != null ? jobId : Ae2tsCompatBridge.currentDispatchOwner();
+            // If hidden recipe extraInputs overflow on a gigantic accepted count, step down cleanly.
+            for (int attempt = 0; attempt < 10 && accepted > 0L; attempt++) {
+                KeyCounter[] totals = scaleOneCopySlots(oneCopySlots, accepted);
+                if (totals != null && eco$pushPatternBatch(pattern, totals, accepted, effectiveJobId)) {
+                    return Math.max(0L, requestedCopies - accepted);
+                }
+                if (accepted == 1L) {
+                    break;
+                }
+                var controller = host.controller();
+                if (!canDispatch(controller, pattern)) {
+                    break;
+                }
+                accepted = Math.max(1L, accepted / 16L);
+            }
+            return requestedCopies;
+        } catch (Throwable ignored) {
+            return requestedCopies;
+        }
+    }
+
+    @Nullable
+    private static KeyCounter[] scaleOneCopySlots(KeyCounter[] oneCopySlots, long copies) {
+        KeyCounter[] totals = new KeyCounter[oneCopySlots.length];
+        try {
+            for (int slot = 0; slot < oneCopySlots.length; slot++) {
+                KeyCounter total = new KeyCounter();
+                if (oneCopySlots[slot] != null) {
+                    for (var entry : oneCopySlots[slot]) {
+                        total.add(entry.getKey(), Math.multiplyExact(entry.getLongValue(), copies));
+                    }
+                }
+                totals[slot] = total;
+            }
+            return totals;
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
     }
 
     @Override
@@ -266,11 +405,24 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         }
     }
 
+    public void clearStaleResultLock() {
+        if (getCraftingLockedReason() == LockCraftingMode.LOCK_UNTIL_RESULT) {
+            resetCraftingLock();
+        }
+    }
+
     private boolean canDispatch(@Nullable TieredWorkstationControllerBlockEntity controller, IPatternDetails pattern) {
-        if (controller == null || !host.getMainNode().isActive() || isCraftingLocked()) return false;
+        if (controller == null || !host.getMainNode().isActive() || !controller.canAcceptPattern() || isCraftingLocked()) {
+            return false;
+        }
         getAvailablePatterns();
         if (!compatiblePatternSet.contains(pattern)) return false;
         if (!isBlocking()) return true;
+        // Support ExtendedAE Plus smart blocking (advanced_blocking) identically to NeoECOAE LargeWorkstationPatternProvider.
+        if (ECOExtendedAEPlusBlocking.isEnabled(getConfigManager())
+            && ECOExtendedAEPlusBlocking.matchesPendingInputs(pattern, controller::containsPendingPatternInput)) {
+            return true;
+        }
         return !controller.containsPendingPatternInput(patternInputKeys(pattern));
     }
 
@@ -279,12 +431,18 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     }
 
     private void onPatternAccepted(IPatternDetails pattern) {
+        var controller = host.controller();
+        if (controller != null && host.getLevel() != null) {
+            processingTarget = new Target(host.getLevel().dimension().location(), controller.getBlockPos());
+        }
         ((PatternProviderLogicInvoker) (Object) this).neoecoaeCompat$onPushPatternSuccess(pattern);
     }
 
     private static Set<AEKey> patternInputKeys(IPatternDetails pattern) {
         Set<AEKey> result = new HashSet<>();
-        for (IPatternDetails.IInput input : pattern.getInputs()) {
+        var inputs = pattern.getInputs();
+        if (inputs == null) return result;
+        for (IPatternDetails.IInput input : inputs) {
             if (input == null || input.getPossibleInputs() == null) continue;
             for (GenericStack candidate : input.getPossibleInputs()) {
                 if (candidate != null && candidate.what() != null) {

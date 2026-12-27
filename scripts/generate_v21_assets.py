@@ -911,7 +911,8 @@ def draw_dark_slot(draw, x, y, accent):
 
 
 def generate_gui_atlas(filename: str, is_mega: bool):
-    W, H = 248, 214
+    y_off = 18 if is_mega else 0
+    W, H = 248, 214 + y_off
     img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
@@ -952,55 +953,60 @@ def generate_gui_atlas(filename: str, is_mega: bool):
         draw.line([(cx, 56), (cx + 2, 58)], fill=(44, 49, 70, 255))
         draw.line([(cx + 2, 59), (cx, 61)], fill=(44, 49, 70, 255))
 
-    draw_bevel_box(draw, 7, 84, 164, 38, fill=(46, 50, 66, 255), tl=DARK_INNER_SH, br=HI)
-    draw.line([(10, 108), (167, 108)], fill=ACCENT_DIM)
-    draw.line([(10, 111), (167, 111)], fill=(64, 70, 92, 255))
     if is_mega:
-        for i in range(6):
-            draw_dark_slot(draw, 18 + i * 24, 100, ACCENT)
+        # Dynamic N+1 upgrade module bay (2x9 viewport + auto-scroll): draw clean PCB backplane; slots render live in UI!
+        draw_bevel_box(draw, 6, 84, 166, 56, fill=(46, 50, 66, 255), tl=DARK_INNER_SH, br=HI)
+        draw.line([(9, 107), (168, 107)], fill=ACCENT_DIM)
+        draw.line([(9, 127), (168, 127)], fill=ACCENT_DIM)
+        draw.line([(9, 117), (168, 117)], fill=(58, 63, 84, 255))
     else:
+        draw_bevel_box(draw, 7, 84, 164, 38, fill=(46, 50, 66, 255), tl=DARK_INNER_SH, br=HI)
+        draw.line([(10, 108), (167, 108)], fill=ACCENT_DIM)
+        draw.line([(10, 111), (167, 111)], fill=(64, 70, 92, 255))
         draw.line([(24, 106), (78, 106)], fill=ACCENT)
         draw.line([(100, 106), (154, 106)], fill=ACCENT)
         draw_dark_slot(draw, 80, 100, ACCENT)
 
     draw_bevel_box(draw, 176, 26, 65, 48, fill=PANEL_MID, tl=SH, br=HI)
 
-    # Right Mid Telemetry Strip (x = 176..241):
-    # Thermometer (177..186) | Energy Bar (189..198) | Input Tank (201..218) | Output Tank (221..238)
-    draw_bevel_box(draw, 177, 78, 10, 48, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
-    draw.rectangle([179, 80, 184, 123], fill=(42, 46, 62, 255))
-    for ty in range(84, 122, 6):
+    # Right Mid Telemetry Strip (x = 176..241), height stretches by +y_off on Mega
+    strip_h = 48 + y_off
+    bar_bottom = 123 + y_off
+    draw_bevel_box(draw, 177, 78, 10, strip_h, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
+    draw.rectangle([179, 80, 184, bar_bottom], fill=(42, 46, 62, 255))
+    for ty in range(84, bar_bottom - 1, 6):
         draw.line([(183, ty), (184, ty)], fill=(210, 214, 228, 255))
 
-    draw_bevel_box(draw, 189, 78, 10, 48, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
-    draw.rectangle([191, 80, 196, 123], fill=(32, 36, 54, 255))
-    for ty in range(84, 122, 6):
+    draw_bevel_box(draw, 189, 78, 10, strip_h, fill=(142, 148, 168, 255), tl=(74, 78, 98, 255), br=HI)
+    draw.rectangle([191, 80, 196, bar_bottom], fill=(32, 36, 54, 255))
+    for ty in range(84, bar_bottom - 1, 6):
         draw.line([(195, ty), (196, ty)], fill=(190, 210, 240, 255))
 
-    draw_bevel_box(draw, 201, 78, 18, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
-    for ty in range(84, 124, 6):
+    draw_bevel_box(draw, 201, 78, 18, strip_h, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
+    for ty in range(84, bar_bottom + 1, 6):
         draw.line([(213, ty), (216, ty)], fill=(230, 232, 242, 255))
 
-    draw_bevel_box(draw, 221, 78, 18, 48, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
-    for ty in range(84, 124, 6):
+    draw_bevel_box(draw, 221, 78, 18, strip_h, fill=(138, 144, 164, 255), tl=(74, 78, 98, 255), br=HI)
+    for ty in range(84, bar_bottom + 1, 6):
         draw.line([(233, ty), (236, ty)], fill=(230, 232, 242, 255))
 
-    draw.rectangle([181, 126, 182, 130], fill=SH)
-    draw.rectangle([193, 126, 194, 130], fill=SH)
-    draw.rectangle([209, 126, 210, 130], fill=SH)
-    draw.rectangle([229, 126, 230, 130], fill=SH)
+    pin_y = 126 + y_off
+    draw.rectangle([181, pin_y, 182, pin_y + 4], fill=SH)
+    draw.rectangle([193, pin_y, 194, pin_y + 4], fill=SH)
+    draw.rectangle([209, pin_y, 210, pin_y + 4], fill=SH)
+    draw.rectangle([229, pin_y, 230, pin_y + 4], fill=SH)
 
     for row in range(3):
         for col in range(9):
-            draw_ae_slot(draw, 7 + col * 18, 131 + row * 18)
+            draw_ae_slot(draw, 7 + col * 18, 131 + y_off + row * 18)
     for col in range(9):
-        draw_ae_slot(draw, 7 + col * 18, 189)
+        draw_ae_slot(draw, 7 + col * 18, 189 + y_off)
 
-    draw_bevel_box(draw, 176, 131, 65, 76, fill=(142, 146, 166, 255), tl=(74, 78, 98, 255), br=HI)
+    draw_bevel_box(draw, 176, 131 + y_off, 65, 76, fill=(142, 146, 166, 255), tl=(74, 78, 98, 255), br=HI)
     for idx in range(3):
-        ry = 133 + idx * 24
+        ry = 133 + y_off + idx * 24
         draw_bevel_box(draw, 178, ry, 55, 23, fill=(128, 132, 152, 255), tl=(86, 90, 110, 255), br=(176, 180, 198, 255))
-    draw_bevel_box(draw, 235, 133, 4, 71, fill=(72, 76, 94, 255), tl=(44, 46, 60, 255), br=(186, 190, 208, 255))
+    draw_bevel_box(draw, 235, 133 + y_off, 4, 71, fill=(72, 76, 94, 255), tl=(44, 46, 60, 255), br=(186, 190, 208, 255))
 
     img.save(GUI_DIR / filename)
 

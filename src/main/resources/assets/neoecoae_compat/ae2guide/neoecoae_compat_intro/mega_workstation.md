@@ -63,14 +63,14 @@ item_ids:
   <Block id="neoecoae_compat:mega_workstation_casing" p:formed="true" x="3" y="2" z="2" />
 </GameScene>
 
-The **Mega Integrated Working Station** is an end-game `5 × 3 × 3` (45-block) multiblock workstation powered by a Superconducting Matrix Core array capable of **2,147,483,647** parallel crafts per batch, **6 simultaneous upgrade cards**, and **dual stackable Pattern Buses**.
+The **Mega Integrated Working Station** is an end-game `5 × 3 × 3` (45-block) multiblock workstation powered by a Superconducting Matrix Core array capable of **2,147,483,647** parallel crafts per batch, **dynamic `N + 1` upgrade card slots** (holds every unique card simultaneously with auto-compacting & scrolling), and **dual stackable Pattern Buses**.
 
 ## Key Specs
 
 - **Structure Size**: `5 × 3 × 3` (45 blocks, elevated controller at top front center `(1, 2, 0)`)
 - **Energy Multiplier**: **2.0×** (overflow-proof `BigDecimal` accounting up to 2.1B parallel)
 - **Parallelism**: Base **1,024**; Overclocked T4 **32,768** / T6 **4,194,304** / T9 **2,147,483,647**
-- **Upgrade Card Slots**: **6 active slots** (automatically picks the matching card per recipe)
+- **Upgrade Card Slots**: **Dynamic `N + 1` slots** (auto-expands as you insert unique cards, auto-compacts on removal, supports 2×9 grid + automatic scrolling beyond 18 slots)
 - **Pattern Bus Capacity**: Single bus **270 slots** (base 54 + 8×27 via Capacity Cards); stack a 2nd bus directly above at `(1, 1, 2)` for **540 slots** total
 - **ME & Power**: Connects via the rear Pattern Bus (supports AE2LT Overload Frequency Cards & Thunderbolt batch dispatch); 256M AE internal buffer charges smoothly at 5%/tick to protect your ME grid
 

@@ -8,6 +8,7 @@ import appeng.api.implementations.blockentities.PatternContainerGroup;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGridMultiblock;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.IGridNodeListener;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.orientation.BlockOrientation;
 import appeng.api.stacks.AEItemKey;
@@ -22,6 +23,7 @@ import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.menu.ISubMenu;
 import appeng.menu.MenuOpener;
 import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
+import cn.dancingsnow.neoecoae.integration.ae2.AE2PatternIntrospection;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.lsnh.neoecocompat.ModMenus;
 import net.minecraft.core.BlockPos;
@@ -60,6 +62,8 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
     private final IEnergyStorage energyAdapter = new ForgeEnergyAdapter(this);
     @Nullable
     private BlockPos controllerPos;
+    private boolean syncedWhenNodeReady;
+    private long lastReloadGeneration = -1L;
 
     public TieredWorkstationInterfaceBlockEntity(
         BlockEntityType<?> type,
@@ -90,6 +94,35 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
         if (getMainNode().isReady()) return;
         super.onReady();
         onGridConnectableSidesChanged();
+        if (controllerPos != null) {
+            syncedWhenNodeReady = true;
+            provider.updatePatterns();
+            ICraftingProvider.requestUpdate(getMainNode());
+        }
+    }
+
+    @Override
+    public void onMainNodeStateChanged(IGridNodeListener.State reason) {
+        super.onMainNodeStateChanged(reason);
+        if (level != null && !level.isClientSide) {
+            provider.onMainNodeStateChanged();
+        }
+    }
+
+    public void serverTick() {
+        if (level == null || level.isClientSide) return;
+        provider.updateRedstoneState();
+        long reloadGen = AE2PatternIntrospection.reloadGeneration();
+        if (lastReloadGeneration >= 0L && reloadGen != lastReloadGeneration) {
+            provider.updatePatterns();
+        }
+        lastReloadGeneration = reloadGen;
+    }
+
+    public void onNeighborRedstoneChanged() {
+        if (level != null && !level.isClientSide) {
+            provider.updateRedstoneState();
+        }
     }
 
     public WorkstationTier getTier() { return tier; }
@@ -116,8 +149,15 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
                     level.setBlock(worldPosition, next, Block.UPDATE_CLIENTS);
                 }
             }
-            if (changed) {
-                if (getMainNode().isReady()) onGridConnectableSidesChanged();
+            boolean needsReadySync = controllerPos != null && getMainNode().isReady() && !syncedWhenNodeReady;
+            if (controllerPos == null) {
+                syncedWhenNodeReady = false;
+            }
+            if (changed || needsReadySync) {
+                if (getMainNode().isReady()) {
+                    syncedWhenNodeReady = controllerPos != null;
+                    onGridConnectableSidesChanged();
+                }
                 provider.updatePatterns();
                 ICraftingProvider.requestUpdate(getMainNode());
                 level.invalidateCapabilities(worldPosition);

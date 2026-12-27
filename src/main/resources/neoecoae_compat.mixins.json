@@ -10,7 +10,10 @@
     "SmartCoolingModuleUIMixin",
     "ECOExternalProviderBlockingMixin",
     "LargeWorkstationRecipeSourcesMixin",
-    "NEMultiBlocksMixin"
+    "NEMultiBlocksMixin",
+    "TieredWorkstationAe2tsReceiverMixin",
+    "TieredWorkstationThunderboltBatchMixin",
+    "TimeWorkstationCardMixin"
   ],
   "client": [
     "LargeWorkstationRecipeDisplayMixin",
