@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "mekanism"
+    }
+  ],
+  "type": "neoecoae:integrated_working_station",
+  "energy": 2048000,
+  "inputItems": [
+    { "item": "ae2:pattern_provider", "count": 8 },
+    { "item": "mekanism:ultimate_control_circuit", "count": 16 },
+    { "item": "mekanism:steel_casing", "count": 16 },
+    { "item": "mekanism:metallurgic_infuser", "count": 1 },
+    { "item": "mekanism:enrichment_chamber", "count": 1 },
+    { "item": "mekanism:crusher", "count": 1 },
+    { "item": "mekanism:osmium_compressor", "count": 1 },
+    { "item": "mekanism:chemical_oxidizer", "count": 1 }
+  ],
+  "itemOutput": {
+    "id": "neoecoae_compat:workstation_module_mekanism_basic",
+    "count": 1
+  }
+}

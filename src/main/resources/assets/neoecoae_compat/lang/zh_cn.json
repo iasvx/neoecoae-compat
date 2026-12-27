@@ -1,5 +1,6 @@
 {
   "item.neoecoae_compat.workstation_module_enderio": "末影接口集成工作站升级卡",
+  "item.neoecoae_compat.workstation_module_mekanism_basic": "基础通用机械集成工作站升级卡",
   "item.neoecoae_compat.workstation_module_mekanism": "通用机械集成工作站升级卡",
 
   "block.neoecoae_compat.compact_workstation_controller": "小型集成工作站",
@@ -17,6 +18,8 @@
 
   "gui.neoecoae_compat.workstation.module.enderio": "末影接口",
   "gui.neoecoae_compat.workstation.module_short.enderio": "EIO",
+  "gui.neoecoae_compat.workstation.module.mekanism_basic": "基础通用机械",
+  "gui.neoecoae_compat.workstation.module_short.mekanism_basic": "MEK-I",
   "gui.neoecoae_compat.workstation.module.mekanism": "通用机械",
   "gui.neoecoae_compat.workstation.module_short.mekanism": "MEK",
 
@@ -115,6 +118,7 @@
   "recipe_type.neoecoae.enderio.slicing": "末影接口：头颅装配机",
   "recipe_type.neoecoae.enderio.sag_milling": "末影接口：SAG 磨粉机",
 
+  "recipe_type.neoecoae.minecraft.smelting": "通用机械：电力熔炉（熔炼）",
   "recipe_type.neoecoae.mekanism.crushing": "通用机械：粉碎机",
   "recipe_type.neoecoae.mekanism.enriching": "通用机械：富集仓",
   "recipe_type.neoecoae.mekanism.smelting": "通用机械：电力熔炉",
@@ -140,6 +144,12 @@
   "recipe_type.neoecoae.mekanism.pigment_extracting": "通用机械：颜料提取机",
   "recipe_type.neoecoae.mekanism.pigment_mixing": "通用机械：颜料混合器",
   "recipe_type.neoecoae.mekanism.painting": "通用机械：涂装器",
+  "recipe_type.neoecoae.mekanism.sps": "通用机械：超临界移相器 (SPS)",
+  "recipe_type.neoecoae.mekanism.assemble": "通用机械：组装机 (Mekanism: Sun)",
+  "recipe_type.neoecoae.mekanism.alloyer": "通用机械：合金炉 (Mekanism: Sun)",
+  "recipe_type.neoecoae.mekanism.transmutation": "通用机械：嬗变机 (Mekanism: Sun)",
+  "recipe_type.neoecoae.mekanism.recycling": "通用机械：回收机 (More Machine)",
+  "recipe_type.neoecoae.mekanism.ambient_gas_collector": "通用机械：环境气体收集器 (More Machine)",
 
   "neoecoae_compat.configuration.title": "Neo ECO 工作站扩展配置",
   "neoecoae_compat.configuration.enderio": "末影接口 (Ender IO) 配方开关",
@@ -176,6 +186,13 @@
   "neoecoae_compat.configuration.mekanism.includePigmentExtracting": "启用颜料提取机配方",
   "neoecoae_compat.configuration.mekanism.includePigmentMixing": "启用颜料混合器配方",
   "neoecoae_compat.configuration.mekanism.includePainting": "启用涂装器配方",
+  "neoecoae_compat.configuration.mekanism.includeSps": "启用 SPS（钋 → 反物质）配方",
+  "neoecoae_compat.configuration.mekanism.includeSunAssemble": "启用 Mekanism: Sun 组装机配方",
+  "neoecoae_compat.configuration.mekanism.includeSunAlloyer": "启用 Mekanism: Sun 合金炉配方",
+  "neoecoae_compat.configuration.mekanism.includeSunTransmutation": "启用 Mekanism: Sun 嬗变机配方",
+  "neoecoae_compat.configuration.mekanism.sunTransmutationBalanceMode": "嬗变机平衡模式（1024 输入 + 消耗 1 嬗变机 → 1024 输出）",
+  "neoecoae_compat.configuration.mekanism.includeMoreMachineRecycling": "启用 More Machine 回收机配方（×10 / ×100 整数化）",
+  "neoecoae_compat.configuration.mekanism.includeMoreMachineAmbientGasCollector": "启用 More Machine 环境气体收集器配方（消耗 1 机器 → 10 B 不稳定维度气体）",
   "gui.neoecoae_compat.multiblock.preview.compact_parallel_help": "基础并行 64，能耗 0.5×，1 个升级卡槽，样板总线容量 63 格。",
   "gui.neoecoae_compat.multiblock.preview.compact_max_parallel_help": "超频并行上限：T4 512 / T6 8,192 / T9 65,536（需满足冷却或温度条件）。",
   "gui.neoecoae_compat.multiblock.preview.compact_structure_help": "紧凑 2×2×2（8 格）结构；背面右上角 (1,1,1) 可替换安装 ECO 智能温控模块。",

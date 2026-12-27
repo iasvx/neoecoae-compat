@@ -9,6 +9,8 @@
     "SmartCoolingInputHatchMixin",
     "SmartCoolingModuleUIMixin",
     "ECOExternalProviderBlockingMixin",
+    "ECOWorkstationModulesMixin",
+    "CrystalScienceWorkstationRecipesMixin",
     "LargeWorkstationRecipeSourcesMixin",
     "NEMultiBlocksMixin",
     "TieredWorkstationAe2tsReceiverMixin",

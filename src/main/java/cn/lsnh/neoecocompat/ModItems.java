@@ -18,10 +18,13 @@ public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(NeoEcoCompat.MOD_ID);
 
     public static final ResourceLocation ENDERIO_CARD_ID = NeoEcoCompat.id("workstation_module_enderio");
+    public static final ResourceLocation MEKANISM_BASIC_CARD_ID = NeoEcoCompat.id("workstation_module_mekanism_basic");
     public static final ResourceLocation MEKANISM_CARD_ID = NeoEcoCompat.id("workstation_module_mekanism");
 
     @Nullable
     public static DeferredItem<Item> ENDERIO_MODULE_CARD;
+    @Nullable
+    public static DeferredItem<Item> MEKANISM_BASIC_MODULE_CARD;
     @Nullable
     public static DeferredItem<Item> MEKANISM_MODULE_CARD;
 
@@ -34,6 +37,7 @@ public final class ModItems {
             ENDERIO_MODULE_CARD = ITEMS.registerItem(ENDERIO_CARD_ID.getPath(), Upgrades::createUpgradeCardItem);
         }
         if (ModList.get().isLoaded("mekanism")) {
+            MEKANISM_BASIC_MODULE_CARD = ITEMS.registerItem(MEKANISM_BASIC_CARD_ID.getPath(), Upgrades::createUpgradeCardItem);
             MEKANISM_MODULE_CARD = ITEMS.registerItem(MEKANISM_CARD_ID.getPath(), Upgrades::createUpgradeCardItem);
         }
         for (var block : ModBlocks.allBlocks()) {
@@ -45,6 +49,9 @@ public final class ModItems {
     public static void appendToCreativeTab(BuildCreativeModeTabContentsEvent event) {
         if (ENDERIO_MODULE_CARD != null) {
             event.accept(ENDERIO_MODULE_CARD.get());
+        }
+        if (MEKANISM_BASIC_MODULE_CARD != null) {
+            event.accept(MEKANISM_BASIC_MODULE_CARD.get());
         }
         if (MEKANISM_MODULE_CARD != null) {
             event.accept(MEKANISM_MODULE_CARD.get());

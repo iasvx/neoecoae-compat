@@ -15,6 +15,7 @@ import java.util.Set;
  */
 public final class CompatMixinPlugin implements IMixinConfigPlugin {
     private boolean enableJeiChemicalMixins;
+    private boolean enableMekanismMixins;
     private boolean enableMekanismChemicalMixins;
     private boolean enableAe2tsMixins;
     private boolean enableThunderboltMixins;
@@ -22,8 +23,9 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         LoadingModList mods = LoadingModList.get();
-        this.enableMekanismChemicalMixins = mods != null
-            && mods.getModFileById("mekanism") != null
+        this.enableMekanismMixins = mods != null
+            && mods.getModFileById("mekanism") != null;
+        this.enableMekanismChemicalMixins = this.enableMekanismMixins
             && mods.getModFileById("appmek") != null;
         this.enableJeiChemicalMixins = this.enableMekanismChemicalMixins
             && mods.getModFileById("jei") != null;
@@ -44,8 +46,13 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             || mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
             return enableJeiChemicalMixins;
         }
-        if (mixinClassName.endsWith("LargeWorkstationRecipeSourcesMixin")) {
-            return enableMekanismChemicalMixins;
+        if (mixinClassName.endsWith("LargeWorkstationRecipeSourcesMixin")
+            || mixinClassName.endsWith("ECOWorkstationModulesMixin")) {
+            return enableMekanismMixins;
+        }
+        if (mixinClassName.endsWith("CrystalScienceWorkstationRecipesMixin")) {
+            return enableMekanismChemicalMixins
+                && classExists("cn.dancingsnow.neoecoae.recipe.CrystalScienceWorkstationRecipes");
         }
         if (mixinClassName.endsWith("ECOExternalProviderBlockingMixin")) {
             return classExists("cn.dancingsnow.neoecoae.integration.ae2.ECOExternalProviderBlocking");

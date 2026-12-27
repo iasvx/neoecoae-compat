@@ -6,15 +6,17 @@ navigation:
   parent: neoecoae_compat_intro/index.md
 item_ids:
   - neoecoae_compat:workstation_module_enderio
+  - neoecoae_compat:workstation_module_mekanism_basic
   - neoecoae_compat:workstation_module_mekanism
 ---
 
 # 模组扩展升级卡
 
-本模组新增两张集成工作站升级卡，既可插入原版 ECO 大型集成工作站，也可插入本模组的小型/巨型集成工作站（巨型支持 6 卡同时生效）。
+本模组新增三张集成工作站升级卡，既可插入原版 ECO 大型集成工作站，也可插入本模组的小型/巨型集成工作站（巨型支持动态 `N+1` 无上限升级卡槽同时生效）。
 
 <ItemGrid>
   <ItemIcon id="neoecoae_compat:workstation_module_enderio" />
+  <ItemIcon id="neoecoae_compat:workstation_module_mekanism_basic" />
   <ItemIcon id="neoecoae_compat:workstation_module_mekanism" />
 </ItemGrid>
 
@@ -38,13 +40,25 @@ item_ids:
 
 ---
 
+## 基础通用机械集成工作站升级卡
+
+<RecipeFor id="neoecoae_compat:workstation_module_mekanism_basic" />
+
+面向前中期设计的通用机械升级卡，可直接在单方块集成工作站中合成（无需空白升级卡，消耗 8 个样板供应器、16 个终极控制电路及基础通用机械机器）。解锁以下基础机器：
+
+- **粉碎机、富集仓、电力熔炉、精密锯木机**（纯物品基础处理）
+- **冶金灌注机、锇压缩机、化学氧化机、化学品转化**（安装 **Applied Mekanistics** 后启用，实现前期灌注与锇压缩闭环）
+
+---
+
 ## 通用机械集成工作站升级卡
 
 <RecipeFor id="neoecoae_compat:workstation_module_mekanism" />
 
-支持接入 Mekanism **全部 25 类**机器配方（涵盖粉碎、富集、熔炉、冶金灌注、锇压缩、提纯、压射、反质子核合成、加压反应室、化学氧化/转化/结晶/溶解/清洗/灌注、太阳能中子活化、同位素离心、电解分离、回旋气液转换、热力蒸馏等）：
+**完整向下兼容基础通用机械升级卡**：插入本卡自动涵盖全部基础机器，并额外解锁全套后期化工/矿倍/核能/反物质与附属机器：
 
-- **默认配置**：除 **融合机、精密锯木机、颜料提取机、颜料混合器、涂装器** 默认关闭外，其余 20 类机器默认全部开启；全部 25 类均可在配置页按需自由勾选。
-- **回旋气液转换机双向支持**：同一条双向回旋配方（包含 KubeJS 自定义配方）会自动同时生成 **去冷凝（流体 → 化学品）** 与 **冷凝（化学品 → 流体）** 两条独立配方。
-- **JEI 化学品完整兼容**：安装 **Applied Mekanistics** 后，大型集成工作站 JEI 配方页会自动渲染气体/浆液/灌注/颜料化学品槽，支持 AE2 样板编码终端 `+` 一键填入化学品原料与产物。
-- **额外化学品自动拉取**：若某条 Mekanism 配方需要灌注/气体等额外化学品，即使样板中未显式编码，工作站也会自动从 ME 网络扣除对应化学品。
+- **Mek 原版高阶机器**：融合机、热力蒸馏塔、提纯仓、化学压射室、反质子核合成器、加压反应室、化学结晶/溶解/清洗/灌注、太阳能中子活化器、同位素离心机、电解分离器、回旋式气液转换机（蒸发+冷凝双向）及可选颜料三件套。
+- **超临界移相器（SPS：钋 → 反物质）**：自动同步 Mekanism 实时配置（默认 `1,000 mB 钋 → 1 mB 反物质`，`400M FE`）；小型与巨型工作站支持单份超重能耗分 tick 蓄能，避免瞬间电量不足卡死。
+- **Mekanism: Sun（人造太阳）附属支持**（可选）：自动适配 **组装机（`mekanism:assemble`）**、**合金炉（`mekanism:alloyer`）** 以及默认关闭的 **嬗变机（`mekanism:transmutation`）**（默认开启平衡模式：`1024× 原料 + 消耗 1× 嬗变机 → 1024× 产物`）。
+- **Mekanism: More Machine（更多机器）附属支持**（可选）：自动适配 **回收机（`mekanism:recycling`）**（自动按 ×10 或 ×100 化为精确整数配方）与 **环境气体收集器**（消耗 1 个机器 → `10 B` 不稳定维度气体）。
+- **JEI 化学品与工作站催化剂兼容**：JEI 大型集成工作站配方页左上角同时显示小型/巨型工作站控制器，并原生渲染气体/浆液/灌注化学品槽，支持 AE2 `+` 样板编码与缺失化学品自动拉取。

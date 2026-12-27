@@ -4,7 +4,8 @@
       "type": "neoecoae:workstation_palette",
       "palettes": {
         "neoecoae_compat:enderio": "neoecoae_compat:block/workstation/colormap/enderio",
-        "neoecoae_compat:mekanism": "neoecoae_compat:block/workstation/colormap/mekanism"
+        "neoecoae_compat:mekanism": "neoecoae_compat:block/workstation/colormap/mekanism",
+        "neoecoae_compat:mekanism_basic": "neoecoae_compat:block/workstation/colormap/mekanism_basic"
       }
     }
   ]

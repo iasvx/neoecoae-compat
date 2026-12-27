@@ -29,12 +29,16 @@ import mekanism.api.recipes.NucleosynthesizingRecipe;
 import mekanism.api.recipes.PressurizedReactionRecipe;
 import mekanism.api.recipes.RotaryRecipe;
 import mekanism.api.recipes.SawmillRecipe;
+import mekanism.api.recipes.ingredients.ChemicalStackIngredient;
 import mekanism.api.recipes.ingredients.FluidStackIngredient;
 import mekanism.api.recipes.ingredients.ItemStackIngredient;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
@@ -56,8 +60,30 @@ import java.util.function.BooleanSupplier;
  * when Applied Mekanistics ("appmek") is also installed.
  */
 public final class MekanismWorkstationCompat {
+    public static final ResourceLocation BASIC_MODULE_ID = NeoEcoCompat.id("mekanism_basic");
     public static final ResourceLocation MODULE_ID = NeoEcoCompat.id("mekanism");
     public static final ResourceLocation MINECRAFT_SMELTING_TYPE = ResourceLocation.withDefaultNamespace("smelting");
+    public static final ResourceLocation SPS_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "sps");
+    public static final ResourceLocation SUN_ASSEMBLE_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "assemble");
+    public static final ResourceLocation SUN_ALLOYER_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "alloyer");
+    public static final ResourceLocation SUN_TRANSMUTATION_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "transmutation");
+    public static final ResourceLocation MM_RECYCLING_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "recycling");
+    public static final ResourceLocation MM_AMBIENT_GAS_COLLECTOR_TYPE = ResourceLocation.fromNamespaceAndPath("mekanism", "ambient_gas_collector");
+
+    public static final ResourceLocation SPS_RECIPE_ID = NeoEcoCompat.id("mekanism/sps/antimatter");
+    public static final ResourceLocation AMBIENT_GAS_COLLECTOR_RECIPE_ID =
+        NeoEcoCompat.id("mekanism/ambient_gas_collector/unstable_dimensional_gas");
+
+    public static final int TRANSMUTATION_BALANCE_SCALE = 1024;
+    public static final long AMBIENT_GAS_OUTPUT_MB = 10_000L;
+    public static final int DEFAULT_SPS_INPUT_PER_ANTIMATTER = 1000;
+    public static final long DEFAULT_SPS_ENERGY_PER_INPUT_JOULES = 1_000_000L;
+
+    private static final ResourceLocation POLONIUM_ID = ResourceLocation.fromNamespaceAndPath("mekanism", "polonium");
+    private static final ResourceLocation ANTIMATTER_ID = ResourceLocation.fromNamespaceAndPath("mekanism", "antimatter");
+    private static final ResourceLocation TRANSMUTATOR_ITEM_ID = ResourceLocation.fromNamespaceAndPath("mekanismsun", "transmutator");
+    private static final ResourceLocation AMBIENT_GAS_COLLECTOR_ITEM_ID = ResourceLocation.fromNamespaceAndPath("mekmm", "ambient_gas_collector");
+    private static final ResourceLocation UNSTABLE_DIMENSIONAL_GAS_ID = ResourceLocation.fromNamespaceAndPath("mekmm", "unstable_dimensional_gas");
 
     private static final int DEFAULT_PRIORITY = 100;
     private static final SizedFluidIngredient EMPTY_FLUID = new SizedFluidIngredient(FluidIngredient.empty(), 1);
@@ -65,76 +91,134 @@ public final class MekanismWorkstationCompat {
     private static final BigInteger FOUR = BigInteger.valueOf(4L);
     private static final BigInteger FIVE = BigInteger.valueOf(5L);
 
+    private static volatile boolean appMekLoaded;
+    private static volatile boolean mekmmLoaded;
+
+    public record RecyclerScale(int inputScale, int outputMultiplier) {}
+
     private MekanismWorkstationCompat() {}
 
-    public static void register(boolean appMekLoaded) {
-        Set<ResourceLocation> supportedTypes = new LinkedHashSet<>();
+    public static boolean isAppMekLoaded() {
+        return appMekLoaded;
+    }
 
-        // Always-available item/fluid Mekanism machines (all individually toggleable in CompatConfig)
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRUSHING, CompatConfig::mekanismIncludeCrushing,
+    public static void register(boolean appMekLoaded) {
+        register(appMekLoaded, false, false);
+    }
+
+    public static void register(boolean appMekLoaded, boolean mekanismSunLoaded, boolean mekmmLoaded) {
+        MekanismWorkstationCompat.appMekLoaded = appMekLoaded;
+        MekanismWorkstationCompat.mekmmLoaded = mekmmLoaded;
+
+        Set<ResourceLocation> basicTypes = new LinkedHashSet<>();
+        Set<ResourceLocation> advancedTypes = new LinkedHashSet<>();
+
+        // ---- Tier 1: Basic Mekanism Upgrade Card (early-game machines) ----
+        registerAdapter(basicTypes, MekanismRecipeTypes.NAME_CRUSHING, CompatConfig::mekanismIncludeCrushing,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_CRUSHING, 200, 50L));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ENRICHING, CompatConfig::mekanismIncludeEnriching,
+        registerAdapter(basicTypes, MekanismRecipeTypes.NAME_ENRICHING, CompatConfig::mekanismIncludeEnriching,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_ENRICHING, 200, 50L));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SMELTING, CompatConfig::mekanismIncludeSmelting,
+        registerAdapter(basicTypes, MekanismRecipeTypes.NAME_SMELTING, CompatConfig::mekanismIncludeSmelting,
             (h, r) -> adaptItemToItem(h, MekanismRecipeTypes.NAME_SMELTING, 200, 50L));
         // Mekanism's Energized Smelter dynamically runs all vanilla minecraft:smelting recipes
         // (Mekanism ships 0 native mekanism:smelting JSONs; all dust->ingot & furnace recipes use minecraft:smelting).
-        registerAdapter(supportedTypes, MINECRAFT_SMELTING_TYPE, CompatConfig::mekanismIncludeSmelting,
+        registerAdapter(basicTypes, MINECRAFT_SMELTING_TYPE, CompatConfig::mekanismIncludeSmelting,
             MekanismWorkstationCompat::adaptVanillaSmelting);
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMBINING, CompatConfig::mekanismIncludeCombining,
-            (h, r) -> adaptCombiner(h));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SAWING, CompatConfig::mekanismIncludeSawing,
+        registerAdapter(basicTypes, MekanismRecipeTypes.NAME_SAWING, CompatConfig::mekanismIncludeSawing,
             (h, r) -> adaptSawmill(h));
-        registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_EVAPORATING, CompatConfig::mekanismIncludeEvaporating,
+
+        if (appMekLoaded) {
+            registerAdapter(basicTypes, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, CompatConfig::mekanismIncludeMetallurgicInfusing,
+                (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, 200, 50L));
+            registerAdapter(basicTypes, MekanismRecipeTypes.NAME_COMPRESSING, CompatConfig::mekanismIncludeCompressing,
+                (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_COMPRESSING, 200, 100L));
+            registerAdapter(basicTypes, MekanismRecipeTypes.NAME_OXIDIZING, CompatConfig::mekanismIncludeOxidizing,
+                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_OXIDIZING, 100, 200L));
+            registerAdapter(basicTypes, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, CompatConfig::mekanismIncludeChemicalConversion,
+                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, 20, 50L));
+        }
+
+        // ---- Tier 2: Full Mekanism Upgrade Card (downward-compatible with Tier 1 + endgame & addon machines) ----
+        registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_COMBINING, CompatConfig::mekanismIncludeCombining,
+            (h, r) -> adaptCombiner(h));
+        registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_EVAPORATING, CompatConfig::mekanismIncludeEvaporating,
             (h, r) -> adaptFluidToFluid(h, MekanismRecipeTypes.NAME_EVAPORATING, 1, 200L));
 
-        // Chemical Mekanism machines (requires Applied Mekanistics for MekanismKey support)
         if (appMekLoaded) {
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, CompatConfig::mekanismIncludeMetallurgicInfusing,
-                (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_METALLURGIC_INFUSING, 200, 50L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_COMPRESSING, CompatConfig::mekanismIncludeCompressing,
-                (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_COMPRESSING, 200, 100L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PURIFYING, CompatConfig::mekanismIncludePurifying,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_PURIFYING, CompatConfig::mekanismIncludePurifying,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_PURIFYING, 200, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_INJECTING, CompatConfig::mekanismIncludeInjecting,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_INJECTING, CompatConfig::mekanismIncludeInjecting,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_INJECTING, 200, 400L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_NUCLEOSYNTHESIZING, CompatConfig::mekanismIncludeNucleosynthesizing,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_NUCLEOSYNTHESIZING, CompatConfig::mekanismIncludeNucleosynthesizing,
                 (h, r) -> adaptNucleosynthesizing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_REACTION, CompatConfig::mekanismIncludeReaction,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_REACTION, CompatConfig::mekanismIncludeReaction,
                 (h, r) -> adaptPressurizedReaction(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_OXIDIZING, CompatConfig::mekanismIncludeOxidizing,
-                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_OXIDIZING, 100, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, CompatConfig::mekanismIncludeChemicalConversion,
-                (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION, 20, 50L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CRYSTALLIZING, CompatConfig::mekanismIncludeCrystallizing,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_CRYSTALLIZING, CompatConfig::mekanismIncludeCrystallizing,
                 (h, r) -> adaptCrystallizing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_DISSOLUTION, CompatConfig::mekanismIncludeDissolution,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_DISSOLUTION, CompatConfig::mekanismIncludeDissolution,
                 (h, r) -> adaptDissolution(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_WASHING, CompatConfig::mekanismIncludeWashing,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_WASHING, CompatConfig::mekanismIncludeWashing,
                 (h, r) -> adaptWashing(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING, CompatConfig::mekanismIncludeChemicalInfusing,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING, CompatConfig::mekanismIncludeChemicalInfusing,
                 (h, r) -> adaptBiChemicalToChemical(h, MekanismRecipeTypes.NAME_CHEMICAL_INFUSING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ACTIVATING, CompatConfig::mekanismIncludeActivating,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_ACTIVATING, CompatConfig::mekanismIncludeActivating,
                 (h, r) -> adaptChemicalToChemical(h, MekanismRecipeTypes.NAME_ACTIVATING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_CENTRIFUGING, CompatConfig::mekanismIncludeCentrifuging,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_CENTRIFUGING, CompatConfig::mekanismIncludeCentrifuging,
                 (h, r) -> adaptChemicalToChemical(h, MekanismRecipeTypes.NAME_CENTRIFUGING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_SEPARATING, CompatConfig::mekanismIncludeSeparating,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_SEPARATING, CompatConfig::mekanismIncludeSeparating,
                 (h, r) -> adaptSeparating(h));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_ROTARY, CompatConfig::mekanismIncludeRotary,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_ROTARY, CompatConfig::mekanismIncludeRotary,
                 (h, r) -> adaptRotary(h));
             // Pigment machines (disabled by default in CompatConfig, toggleable by players)
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING, CompatConfig::mekanismIncludePigmentExtracting,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING, CompatConfig::mekanismIncludePigmentExtracting,
                 (h, r) -> adaptItemToChemical(h, MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING, 100, 100L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PIGMENT_MIXING, CompatConfig::mekanismIncludePigmentMixing,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_PIGMENT_MIXING, CompatConfig::mekanismIncludePigmentMixing,
                 (h, r) -> adaptBiChemicalToChemical(h, MekanismRecipeTypes.NAME_PIGMENT_MIXING, 1, 200L));
-            registerAdapter(supportedTypes, MekanismRecipeTypes.NAME_PAINTING, CompatConfig::mekanismIncludePainting,
+            registerAdapter(advancedTypes, MekanismRecipeTypes.NAME_PAINTING, CompatConfig::mekanismIncludePainting,
                 (h, r) -> adaptItemChemicalToItem(h, MekanismRecipeTypes.NAME_PAINTING, 100, 100L));
+            // Synthetic SPS Polonium -> Antimatter recipe (injected via CrystalScienceWorkstationRecipesMixin)
+            advancedTypes.add(SPS_TYPE);
         }
+
+        // Optional Mekanism: Sun addon machines (all registered under mekanism:* RecipeTypes)
+        if (mekanismSunLoaded) {
+            registerAdapter(advancedTypes, SUN_TRANSMUTATION_TYPE, CompatConfig::mekanismIncludeSunTransmutation,
+                (h, r) -> adaptSunTransmutation(h));
+            if (appMekLoaded) {
+                registerAdapter(advancedTypes, SUN_ASSEMBLE_TYPE, CompatConfig::mekanismIncludeSunAssemble,
+                    (h, r) -> adaptSunItemItemChemical(h, SUN_ASSEMBLE_TYPE, 100, 50L));
+                registerAdapter(advancedTypes, SUN_ALLOYER_TYPE, CompatConfig::mekanismIncludeSunAlloyer,
+                    (h, r) -> adaptSunItemItemChemical(h, SUN_ALLOYER_TYPE, 100, 50L));
+            }
+        }
+
+        // Optional Mekanism: More Machine addon machines
+        if (mekmmLoaded) {
+            registerAdapter(advancedTypes, MM_RECYCLING_TYPE, CompatConfig::mekanismIncludeMoreMachineRecycling,
+                (h, r) -> adaptMoreMachineRecycling(h));
+            if (appMekLoaded) {
+                // Synthetic Ambient Gas Collector -> 10 B Unstable Dimensional Gas recipe
+                advancedTypes.add(MM_AMBIENT_GAS_COLLECTOR_TYPE);
+            }
+        }
+
+        ECOWorkstationModules.register(DEFAULT_PRIORITY, new ECOWorkstationModules.Module(
+            BASIC_MODULE_ID,
+            ModItems.MEKANISM_BASIC_CARD_ID,
+            Set.copyOf(basicTypes),
+            Component.translatable("gui.neoecoae_compat.workstation.module.mekanism_basic"),
+            Component.translatable("gui.neoecoae_compat.workstation.module_short.mekanism_basic"),
+            0x4AC29A,
+            NeoEcoCompat.id("textures/gui/module_mekanism_basic_icon.png"),
+            NeoEcoCompat.id("textures/gui/module_mekanism_basic_circuit.png"),
+            NeoEcoCompat.id("block/large_integrated_working_station_mekanism_basic_off"),
+            NeoEcoCompat.id("block/large_integrated_working_station_mekanism_basic_on")
+        ));
 
         ECOWorkstationModules.register(DEFAULT_PRIORITY, new ECOWorkstationModules.Module(
             MODULE_ID,
             ModItems.MEKANISM_CARD_ID,
-            Set.copyOf(supportedTypes),
+            Set.copyOf(advancedTypes),
             Component.translatable("gui.neoecoae_compat.workstation.module.mekanism"),
             Component.translatable("gui.neoecoae_compat.workstation.module_short.mekanism"),
             0x2BA3B5,
@@ -510,6 +594,238 @@ public final class MekanismWorkstationCompat {
         }
         return buildRecipe(id, MekanismRecipeTypes.NAME_ROTARY, List.of(), EMPTY_FLUID,
             ItemStack.EMPTY, fluidOutput, List.of(chemInput), List.of(), 1, fe);
+    }
+
+    // ---- Synthetic non-RecipeManager recipes (SPS & mekmm Ambient Gas Collector) ----
+
+    public static List<LargeWorkstationRecipe> syntheticRecipes() {
+        if (!appMekLoaded) {
+            return List.of();
+        }
+        List<LargeWorkstationRecipe> result = new ArrayList<>(2);
+        if (CompatConfig.mekanismIncludeSps()) {
+            try {
+                LargeWorkstationRecipe sps = buildSpsRecipe(
+                    readSpsInputPerAntimatter(),
+                    readSpsEnergyPerInputJoules()
+                );
+                if (sps != null) {
+                    result.add(sps);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                NeoEcoCompat.LOGGER.debug("Skipping Mekanism SPS synthetic recipe: {}", e.getMessage());
+            }
+        }
+        if (mekmmLoaded && CompatConfig.mekanismIncludeMoreMachineAmbientGasCollector()) {
+            try {
+                Item collectorItem = BuiltInRegistries.ITEM.getOptional(AMBIENT_GAS_COLLECTOR_ITEM_ID).orElse(Items.AIR);
+                LargeWorkstationRecipe collector = buildAmbientGasCollectorRecipe(collectorItem, UNSTABLE_DIMENSIONAL_GAS_ID);
+                if (collector != null) {
+                    result.add(collector);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                NeoEcoCompat.LOGGER.debug("Skipping mekmm Ambient Gas Collector synthetic recipe: {}", e.getMessage());
+            }
+        }
+        return result.isEmpty() ? List.of() : List.copyOf(result);
+    }
+
+    @Nullable
+    public static LargeWorkstationRecipe buildSpsRecipe(int inputPerAntimatter, long energyPerInputJoules) {
+        int safeInput = Math.max(1, inputPerAntimatter);
+        long safeEnergy = Math.max(0L, energyPerInputJoules);
+        GenericStack polonium = MekanismChemicalBridge.fromChemicalId(POLONIUM_ID, safeInput);
+        GenericStack antimatter = MekanismChemicalBridge.fromChemicalId(ANTIMATTER_ID, 1L);
+        if (polonium == null || antimatter == null) {
+            return null;
+        }
+        BigInteger totalJoules = BigInteger.valueOf(safeInput).multiply(BigInteger.valueOf(safeEnergy));
+        long fe = joulesToFe(totalJoules);
+        return buildRecipe(SPS_RECIPE_ID, SPS_TYPE, List.of(), EMPTY_FLUID,
+            ItemStack.EMPTY, FluidStack.EMPTY, List.of(polonium), List.of(antimatter), 200, fe);
+    }
+
+    @Nullable
+    public static LargeWorkstationRecipe buildAmbientGasCollectorRecipe(Item collectorItem, ResourceLocation gasId) {
+        if (collectorItem == null || collectorItem == Items.AIR) {
+            return null;
+        }
+        GenericStack gasOut = MekanismChemicalBridge.fromChemicalId(gasId, AMBIENT_GAS_OUTPUT_MB);
+        if (gasOut == null) {
+            return null;
+        }
+        SizedIngredient machineInput = new SizedIngredient(Ingredient.of(collectorItem), 1);
+        long fe = joulesToFe(100L * 200L);
+        return buildRecipe(AMBIENT_GAS_COLLECTOR_RECIPE_ID, MM_AMBIENT_GAS_COLLECTOR_TYPE,
+            List.of(machineInput), EMPTY_FLUID, ItemStack.EMPTY, FluidStack.EMPTY,
+            List.of(), List.of(gasOut), 200, fe);
+    }
+
+    private static int readSpsInputPerAntimatter() {
+        try {
+            Object general = Class.forName("mekanism.common.config.MekanismConfig").getField("general").get(null);
+            Object cached = general.getClass().getField("spsInputPerAntimatter").get(general);
+            Object value = invokeCachedConfigValue(cached);
+            if (value instanceof Number n && n.intValue() > 0) {
+                return n.intValue();
+            }
+        } catch (Throwable ignored) {}
+        return DEFAULT_SPS_INPUT_PER_ANTIMATTER;
+    }
+
+    private static long readSpsEnergyPerInputJoules() {
+        try {
+            Object general = Class.forName("mekanism.common.config.MekanismConfig").getField("general").get(null);
+            Object cached = general.getClass().getField("spsEnergyPerInput").get(general);
+            Object value = invokeCachedConfigValue(cached);
+            if (value instanceof Number n && n.longValue() >= 0L) {
+                return n.longValue();
+            }
+        } catch (Throwable ignored) {}
+        return DEFAULT_SPS_ENERGY_PER_INPUT_JOULES;
+    }
+
+    private static Object invokeCachedConfigValue(Object cached) throws ReflectiveOperationException {
+        try {
+            return cached.getClass().getMethod("getOrDefault").invoke(cached);
+        } catch (NoSuchMethodException ignored) {
+            return cached.getClass().getMethod("get").invoke(cached);
+        }
+    }
+
+    // ---- Mekanism addon adapters (Mekanism: Sun & Mekanism: More Machine, zero hard dependencies) ----
+
+    @SuppressWarnings("unchecked")
+    private static LargeWorkstationRecipe adaptSunItemItemChemical(
+        RecipeHolder<?> holder,
+        ResourceLocation sourceType,
+        int baseTicks,
+        long joulesPerTick
+    ) {
+        MekanismRecipe<?> recipe = requireRecipe(holder, MekanismRecipe.class);
+        try {
+            Class<?> cls = recipe.getClass();
+            ItemStackIngredient mainRaw = (ItemStackIngredient) cls.getMethod("getMainInput").invoke(recipe);
+            ItemStackIngredient extraRaw = (ItemStackIngredient) cls.getMethod("getExtraInput").invoke(recipe);
+            ChemicalStackIngredient chemRaw = (ChemicalStackIngredient) cls.getMethod("getChemicalInput").invoke(recipe);
+            List<ItemStack> outputs = (List<ItemStack>) cls.getMethod("getOutputDefinition").invoke(recipe);
+
+            SizedIngredient mainInput = extractItemInput(mainRaw);
+            SizedIngredient extraInput = extractItemInput(extraRaw);
+            GenericStack chemicalInput = MekanismChemicalBridge.fromIngredient(chemRaw, chemRaw.amount());
+            ItemStack output = singleOutput(outputs, holder.id()).copy();
+            if (output.isEmpty()) {
+                throw new IllegalArgumentException("Empty Mekanism: Sun item output: " + holder.id());
+            }
+            long fe = joulesToFe(Math.multiplyExact(joulesPerTick, baseTicks));
+            return buildRecipe(holder.id(), sourceType, List.of(mainInput, extraInput), EMPTY_FLUID,
+                output, FluidStack.EMPTY, List.of(chemicalInput), List.of(), baseTicks, fe);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalArgumentException("Unsupported Mekanism: Sun recipe format: " + holder.id(), e);
+        }
+    }
+
+    private static LargeWorkstationRecipe adaptSunTransmutation(RecipeHolder<?> holder) {
+        ItemStackToItemStackRecipe recipe = requireRecipe(holder, ItemStackToItemStackRecipe.class);
+        SizedIngredient input = extractItemInput(recipe.getInput());
+        ItemStack output = singleOutput(recipe.getOutputDefinition(), holder.id()).copy();
+        if (output.isEmpty()) {
+            throw new IllegalArgumentException("Empty transmutation output: " + holder.id());
+        }
+        boolean balance = CompatConfig.mekanismSunTransmutationBalanceMode();
+        Item transmutatorItem = balance
+            ? BuiltInRegistries.ITEM.getOptional(TRANSMUTATOR_ITEM_ID).orElse(Items.AIR)
+            : null;
+        return buildTransmutationRecipe(holder.id(), input, output, balance, transmutatorItem);
+    }
+
+    public static LargeWorkstationRecipe buildTransmutationRecipe(
+        ResourceLocation id,
+        SizedIngredient input,
+        ItemStack output,
+        boolean balanceMode,
+        @Nullable Item transmutatorItem
+    ) {
+        if (output == null || output.isEmpty()) {
+            throw new IllegalArgumentException("Empty transmutation output: " + id);
+        }
+        if (!balanceMode) {
+            long fe = joulesToFe(50L * 200L);
+            return buildRecipe(id, SUN_TRANSMUTATION_TYPE, List.of(input), EMPTY_FLUID,
+                output.copy(), FluidStack.EMPTY, List.of(), List.of(), 200, fe);
+        }
+        if (transmutatorItem == null || transmutatorItem == Items.AIR) {
+            throw new IllegalArgumentException("Missing mekanismsun:transmutator item for balanced transmutation: " + id);
+        }
+        int scaledIn = Math.multiplyExact(input.count(), TRANSMUTATION_BALANCE_SCALE);
+        int scaledOut = Math.multiplyExact(output.getCount(), TRANSMUTATION_BALANCE_SCALE);
+        SizedIngredient scaledInput = new SizedIngredient(input.ingredient(), scaledIn);
+        SizedIngredient consumedMachine = new SizedIngredient(Ingredient.of(transmutatorItem), 1);
+        ItemStack scaledOutput = output.copyWithCount(scaledOut);
+        long fe = joulesToFe(BigInteger.valueOf(50L * 200L).multiply(BigInteger.valueOf(TRANSMUTATION_BALANCE_SCALE)));
+        return buildRecipe(id, SUN_TRANSMUTATION_TYPE, List.of(scaledInput, consumedMachine), EMPTY_FLUID,
+            scaledOutput, FluidStack.EMPTY, List.of(), List.of(), 200, fe);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static LargeWorkstationRecipe adaptMoreMachineRecycling(RecipeHolder<?> holder) {
+        MekanismRecipe<?> recipe = requireRecipe(holder, MekanismRecipe.class);
+        try {
+            Class<?> cls = recipe.getClass();
+            ItemStackIngredient inputRaw = (ItemStackIngredient) cls.getMethod("getInput").invoke(recipe);
+            List<ItemStack> outputs = (List<ItemStack>) cls.getMethod("getChanceOutputDefinition").invoke(recipe);
+            double chance = ((Number) cls.getMethod("getOutputChance").invoke(recipe)).doubleValue();
+
+            SizedIngredient input = extractItemInput(inputRaw);
+            ItemStack output = singleOutput(outputs, holder.id()).copy();
+            return buildRecyclerRecipe(holder.id(), input, output, chance);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalArgumentException("Unsupported mekmm recycler recipe format: " + holder.id(), e);
+        }
+    }
+
+    public static LargeWorkstationRecipe buildRecyclerRecipe(
+        ResourceLocation id,
+        SizedIngredient input,
+        ItemStack output,
+        double chance
+    ) {
+        if (output == null || output.isEmpty()) {
+            throw new IllegalArgumentException("Empty recycler output: " + id);
+        }
+        RecyclerScale scale = computeRecyclerScale(chance);
+        int scaledIn = Math.multiplyExact(input.count(), scale.inputScale());
+        int scaledOut = Math.multiplyExact(output.getCount(), scale.outputMultiplier());
+        SizedIngredient scaledInput = new SizedIngredient(input.ingredient(), scaledIn);
+        ItemStack scaledOutput = output.copyWithCount(scaledOut);
+        long fe = joulesToFe(BigInteger.valueOf(50L * 200L).multiply(BigInteger.valueOf(scale.inputScale())));
+        return buildRecipe(id, MM_RECYCLING_TYPE, List.of(scaledInput), EMPTY_FLUID,
+            scaledOutput, FluidStack.EMPTY, List.of(), List.of(), 200, fe);
+    }
+
+    /**
+     * Converts a probabilistic recycler yield into an exact deterministic integer batch:
+     * tries x10 first; if chance * 10 is not an exact positive integer (e.g. 0.17 or 0.43),
+     * scales by x100 (or x1000 for ultra-low chances < 0.5%).
+     */
+    public static RecyclerScale computeRecyclerScale(double chance) {
+        if (!Double.isFinite(chance) || chance <= 0.0D) {
+            throw new IllegalArgumentException("Invalid recycler output chance: " + chance);
+        }
+        if (chance >= 1.0D) {
+            return new RecyclerScale(1, Math.max(1, Math.toIntExact(Math.round(chance))));
+        }
+        double by10 = chance * 10.0D;
+        long r10 = Math.round(by10);
+        if (r10 >= 1L && Math.abs(by10 - r10) < 1.0e-6D) {
+            return new RecyclerScale(10, Math.toIntExact(r10));
+        }
+        long r100 = Math.round(chance * 100.0D);
+        if (r100 >= 1L) {
+            return new RecyclerScale(100, Math.toIntExact(r100));
+        }
+        long r1000 = Math.max(1L, Math.round(chance * 1000.0D));
+        return new RecyclerScale(1000, Math.toIntExact(r1000));
     }
 
     // ---- Shared validation & conversion helpers ----

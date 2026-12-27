@@ -6,15 +6,17 @@ navigation:
   parent: neoecoae_compat_intro/index.md
 item_ids:
   - neoecoae_compat:workstation_module_enderio
+  - neoecoae_compat:workstation_module_mekanism_basic
   - neoecoae_compat:workstation_module_mekanism
 ---
 
 # Mod Upgrade Cards
 
-This addon adds two workstation upgrade cards that work in vanilla ECO Large Integrated Working Stations as well as Compact and Mega workstations (Mega supports up to 6 active cards simultaneously).
+This addon adds three workstation upgrade cards that work in vanilla ECO Large Integrated Working Stations as well as Compact and Mega workstations (Mega features dynamic `N+1` unlimited upgrade slots).
 
 <ItemGrid>
   <ItemIcon id="neoecoae_compat:workstation_module_enderio" />
+  <ItemIcon id="neoecoae_compat:workstation_module_mekanism_basic" />
   <ItemIcon id="neoecoae_compat:workstation_module_mekanism" />
 </ItemGrid>
 
@@ -38,13 +40,25 @@ Supports three Ender IO recipe categories (each individually toggleable):
 
 ---
 
+## Basic Mekanism Workstation Upgrade Card
+
+<RecipeFor id="neoecoae_compat:workstation_module_mekanism_basic" />
+
+An early-to-mid-game Mekanism upgrade card craftable directly in the single-block Integrated Working Station (no empty upgrade card required—crafted from 8 Pattern Providers, 16 Ultimate Control Circuits, and core Mekanism machines). Unlocks:
+
+- **Crusher, Enrichment Chamber, Energized Smelter, and Precision Sawmill**
+- **Metallurgic Infuser, Osmium Compressor, Chemical Oxidizer, and Chemical Conversion** (when **Applied Mekanistics** is loaded, giving a complete self-contained early-game infusion & osmium compression loop)
+
+---
+
 ## Mekanism Workstation Upgrade Card
 
 <RecipeFor id="neoecoae_compat:workstation_module_mekanism" />
 
-Supports **all 25 Mekanism machine recipe types** (Crushing, Enriching, Smelting, Metallurgic Infusing, Compressing, Purifying, Injecting, Nucleosynthesizing, PRC, Chemical Oxidizing/Conversion/Crystallizing/Dissolution/Washing/Infusing, Solar Neutron Activating, Isotopic Centrifuging, Electrolytic Separating, Rotary Condensentrating, Thermal Evaporating, and optional Combining, Sawing, and Pigment/Painting machines):
+**Fully downward-compatible with the Basic Mekanism Upgrade Card**: installing this card automatically unlocks every Basic Mekanism machine plus all late-game chemical, nuclear, antimatter, and addon machines:
 
-- **Defaults**: 20 recipe types are enabled out of the box; **Combining, Precision Sawmill, Pigment Extracting, Pigment Mixing, and Painting** default OFF and can be enabled anytime in the config screen.
-- **Bidirectional Rotary Condensentrator**: Each bidirectional rotary recipe (including KubeJS custom recipes) emits both **Decondensentrating (Fluid → Chemical)** and **Condensentrating (Chemical → Fluid)** recipes.
-- **Full JEI Chemical Integration**: With **Applied Mekanistics** installed, JEI displays chemical inputs/outputs natively and AE2's `+` pattern transfer fills chemicals directly into encoded patterns.
-- **Automatic Extra Chemical Pull**: Required infusion/gas chemicals omitted from a pattern are automatically pulled from the ME network during processing.
+- **Late-Game Mekanism**: Combiner, Thermal Evaporation, Purification, Injection, Antiprotonic Nucleosynthesizer, PRC, Crystallizing/Dissolution/Washing/Chemical Infusing, Solar Neutron Activator, Isotopic Centrifuge, Electrolytic Separator, Bidirectional Rotary Condensentrator, and optional Pigment/Painting machines.
+- **Supercritical Phase Shifter (SPS: Polonium → Antimatter)**: Dynamically synced with Mekanism's live `[sps]` config (default `1,000 mB Polonium → 1 mB Antimatter`, `400M FE`). Compact & Mega controllers support multi-tick energy pre-charging for ultra-high-energy single crafts so SPS orders never stall on instantaneous power caps.
+- **Mekanism: Sun Support (Optional)**: Adapts **Assembler (`mekanism:assemble`)**, **Alloyer (`mekanism:alloyer`)**, and optional **Transmutator (`mekanism:transmutation`)** (off by default, with Balance Mode on by default: `1024× input + 1× consumed Transmutator → 1024× output`).
+- **Mekanism: More Machine Support (Optional)**: Adapts **Recycler (`mekanism:recycling`)** (exact ×10 / ×100 integer batching) and **Ambient Gas Collector** (`1× consumed machine → 10 B Unstable Dimensional Gas`).
+- **JEI Chemical & Catalyst Integration**: Compact and Mega controllers appear in the JEI Large Working Station catalyst sidebar alongside native chemical slots and automatic extra-chemical ME pull.

@@ -2,11 +2,11 @@
 
 An addon mod for **Neo ECO AE Extension** (Minecraft **1.21.1** · **NeoForge**) that expands the Integrated Working Station ecosystem with:
 
-1. **Ender IO & Mekanism Upgrade Cards + Recipe Adapters** (with native JEI chemical rendering & AE2 `+` pattern encoding)
+1. **Ender IO & Two-Tier Mekanism Upgrade Cards + Addon Recipe Adapters** (including SPS Polonium → Antimatter, Mekanism: Sun, Mekanism: More Machine, native JEI chemical rendering, AE2 `+` pattern encoding, and JEI Large Workstation controller catalysts)
 2. **Two New Tiered Multiblock Workstations**:
    - **Compact Integrated Working Station** (`2×2×2`, early-game, 0.5× energy, 1/4 parallelism)
-   - **Mega Integrated Working Station** (`5×3×3`, end-game, 2.0× energy, up to **2,147,483,647** parallelism, **6 simultaneous upgrade cards**, dual stackable **270-slot pattern buses = 540 slots**)
-3. **Full Ecosystem Integration**: ECO Smart Cooling Controller, ECO Network Pull Card (with JEI/EMI drag & adjustable stock in Buckets), AE2 Overflow Destruction Card (Overflow / Complete Void), Thunderbolt / AE2LT batch crafting & Overload Frequency Card, and seamless 16-state connected textures (CTM) on all formed blocks.
+   - **Mega Integrated Working Station** (`5×3×3`, end-game, 2.0× energy, up to **2,147,483,647** parallelism, **dynamic `N+1` unlimited upgrade card slots**, dual stackable **270-slot pattern buses = 540 slots**)
+3. **Full Ecosystem Integration**: ECO Smart Cooling Controller, ECO Network Pull Card (with JEI/EMI drag & adjustable stock in Buckets), AE2 Overflow Destruction Card (Overflow / Complete Void), native AE2TS / Thunderbolt / AE2LT batch crafting & Overload Frequency Card, multi-tick pre-charging for ultra-high-energy single crafts, and seamless 16-state connected textures (CTM) on all formed blocks.
 
 ---
 
@@ -16,10 +16,11 @@ An addon mod for **Neo ECO AE Extension** (Minecraft **1.21.1** · **NeoForge**)
 - **末影接口集成工作站升级卡**：
   - 接入 Ender IO **合金炉**（`enderio:alloy_smelting`，含冶炼模式开关）、**头颅装配机**（`enderio:slicing`）与 **SAG 磨粉机**（`enderio:sag_milling`）。
   - **SAG 磨粉机确定性比例化**：支持在配置中切换概率副产物模式——**不出（`NONE`） / 平衡（`BALANCED`，默认，中值磨球倍率 1.35× 产出 + 1.50× 概率） / 最高（`HIGHEST`，1.75× 产出 + 2.40× 概率）**；非整数期望严格按最小公倍数整数倍增（可配置倍增上限，默认 `100`），且严格遵守 `BonusType.NONE` 防刷机制，完全适配 AE2 确定性下单。
-- **通用机械集成工作站升级卡**：
-  - 接入 Mekanism **全部 25 类**机器配方并全部支持在模组配置页中逐项开关（含**回旋气液转换机双向蒸发 + 冷凝配方**，兼容 KubeJS 自定义配方；默认开启 20 类，默认关闭融合机、精密锯木机、颜料提取机、颜料混合器、涂装机）。
-- **JEI 化学品完整兼容 & 游戏内配置界面**：通过客户端 Mixin 调用 `MekanismJEI.TYPE_CHEMICAL`，在大型集成工作站 JEI 配方页中正常显示气体/灌注/浆液/流体化学品，支持 AE2 样板编码终端 `+` 一键填入（需安装 Applied Mekanistics）；在 Mods 列表点击「配置」即可热重载所有配方开关与 SAG 参数。
-- 所有第三方模组（Ender IO、Mekanism、Applied Mekanistics、Applied Flux、JEI、AE2LT）均为**可选依赖**，缺失时自动安全跳过。
+- **两档通用机械集成工作站升级卡**：
+  - **基础通用机械升级卡**（前期可直接在单方块集成工作站合成，无需空白卡）：解锁粉碎机、富集仓、电力熔炉、精密锯木机、冶金灌注机、锇压缩机、化学氧化机与化学品转化。
+  - **通用机械升级卡**（高阶完整卡，向下兼容全部基础卡配方）：额外解锁融合机、热力蒸馏、矿倍化工、核能、反质子核合成、回旋式气液转换机（双向蒸发+冷凝）、**超临界移相器（SPS：钋 → 反物质，自动同步 Mek 实时配置并支持单份超重能耗分 tick 蓄能）**，以及可选附属 **Mekanism: Sun**（组装机、合金炉、默认关闭且带 `1024× + 消耗 1 机器` 平衡开关的嬗变机）与 **Mekanism: More Machine**（回收机 ×10/×100 精确整数化、环境气体收集器消耗 1 机器 → `10 B` 不稳定维度气体）。
+- **JEI 化学品 + 控制器催化剂完整兼容 & 游戏内配置界面**：大型集成工作站 JEI 配方页左上角直接显示小型/巨型工作站主方块，并原生显示气体/灌注/浆液/流体化学品槽，支持 AE2 样板编码终端 `+` 一键填入（需安装 Applied Mekanistics）；在 Mods 列表点击「配置」即可热重载全部开关。
+- 所有第三方模组（Ender IO、Mekanism、Mekanism: Sun、Mekanism: More Machine、Applied Mekanistics、Applied Flux、JEI、AE2LT、AE2TS、Thunderbolt）均为**可选依赖**，缺失时自动安全跳过。
 
 ---
 
@@ -30,7 +31,7 @@ An addon mod for **Neo ECO AE Extension** (Minecraft **1.21.1** · **NeoForge**)
 | **结构尺寸** | `2 × 2 × 2`（8 方块） | `3 × 3 × 3`（27 方块） | `5 × 3 × 3`（45 方块，主方块抬升至顶部中央 `(1,2,0)`） |
 | **能耗倍率** | **0.5×**（减半） | 1.0× | **2.0×**（`BigDecimal` 防溢出） |
 | **并行上限（常规 / T4 / T6 / T9）** | **64 / 512 / 8,192 / 65,536** | 256 / 16,384 / 65,536 / 262,144 | **1,024 / 32,768 / 4,194,304 / 2,147,483,647** |
-| **升级卡槽位** | **1 槽** | 1 槽 | **6 槽同时生效**（自动择优） |
+| **升级卡槽位** | **1 槽** | 1 槽 | **动态 `N+1` 无上限槽位**（自动紧凑伸缩，可装下全部不重复升级卡） |
 | **样板总线容量** | 基础 27 + 4 容量卡 × 9 = **63 格** | 基础 36 + 4 × 9 = 72 格 | 单总线 **270 格**（基础 54 + 8×27），支持 `(1,0,2)` 与 `(1,1,2)` 垂直双总线扩充至 **540 格** |
 | **成型连接纹理** | 全方块 16 态无缝 CTM（含前面板配对进气/总线饰板） | 原生模型 | 全方块 16 态无缝 CTM + 超导核心金属法兰接口锁边 |
 | **ECO 智能冷却控制器** | 完全兼容（`(1,1,1)`，联动切换外壳） | 原生支持 | 完全兼容（背面顶部中央 `(1,2,2)` 或未装双总线时 `(1,1,2)`，联动切换外壳） |
@@ -51,7 +52,7 @@ An addon mod for **Neo ECO AE Extension** (Minecraft **1.21.1** · **NeoForge**)
 - **NeoForge**: `>= 21.1.0`
 - **Neo ECO AE Extension (`neoecoae`)**: `>= 21.3.0`
 - **Applied Energistics 2**: `19.2.x`
-- **Optional Integrations**: Ender IO (`>= 8.0.0`), Mekanism (`>= 10.7.0`), Applied Mekanistics, Applied Flux, JEI, AE2 Lightning Tech (`ae2lt`)
+- **Optional Integrations**: Ender IO (`>= 8.0.0`), Mekanism (`>= 10.7.0`), Mekanism: Sun, Mekanism: More Machine, Applied Mekanistics, Applied Flux, JEI, AE2 Lightning Tech (`ae2lt`), AE2 Time Tech (`ae2ts`), Thunderbolt
 
 ---
 

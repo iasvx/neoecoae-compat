@@ -3,8 +3,11 @@ package cn.lsnh.neoecocompat.compat.mekanism;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import me.ramidzkh.mekae2.ae2.MekanismKey;
+import mekanism.api.MekanismAPI;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.recipes.ingredients.ChemicalStackIngredient;
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,6 +30,23 @@ final class MekanismChemicalBridge {
             throw new IllegalArgumentException("Unable to map Mekanism chemical to MekanismKey: " + stack);
         }
         return new GenericStack(key, stack.getAmount());
+    }
+
+    @Nullable
+    static GenericStack fromChemicalId(ResourceLocation chemicalId, long amount) {
+        if (chemicalId == null || amount <= 0L) {
+            return null;
+        }
+        var holderOpt = MekanismAPI.CHEMICAL_REGISTRY.getHolder(chemicalId);
+        if (holderOpt.isEmpty()) {
+            return null;
+        }
+        ChemicalStack stack = new ChemicalStack(holderOpt.get(), amount);
+        if (stack.isEmpty()) {
+            return null;
+        }
+        MekanismKey key = MekanismKey.of(stack);
+        return key == null ? null : new GenericStack(key, amount);
     }
 
     static GenericStack fromIngredient(ChemicalStackIngredient ingredient, long totalAmount) {

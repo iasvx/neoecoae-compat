@@ -56,6 +56,15 @@ public final class CompatConfig {
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PIGMENT_EXTRACTING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PIGMENT_MIXING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_PAINTING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SPS;
+
+    // Mekanism addons (Mekanism: Sun & Mekanism: More Machine - optional, auto-skipped when absent)
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SUN_ASSEMBLE;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SUN_ALLOYER;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_SUN_TRANSMUTATION;
+    public static final ModConfigSpec.BooleanValue MEKANISM_SUN_TRANSMUTATION_BALANCE_MODE;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_MM_RECYCLING;
+    public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_MM_AMBIENT_GAS_COLLECTOR;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -106,7 +115,7 @@ public final class CompatConfig {
             .translation("neoecoae_compat.configuration.mekanism.includeEnriching")
             .define("includeEnriching", true);
         MEKANISM_INCLUDE_SMELTING = builder
-            .comment("Include explicit mekanism:smelting recipes (does not import vanilla minecraft:smelting recipes).")
+            .comment("Adapt Mekanism Energized Smelter recipes (mekanism:smelting and vanilla minecraft:smelting).")
             .translation("neoecoae_compat.configuration.mekanism.includeSmeltingRecipes")
             .define("includeSmeltingRecipes", true);
         MEKANISM_INCLUDE_COMBINING = builder
@@ -201,6 +210,34 @@ public final class CompatConfig {
             .comment("Adapt Mekanism Painting Machine recipes (mekanism:painting) when Applied Mekanistics is loaded. Disabled by default.")
             .translation("neoecoae_compat.configuration.mekanism.includePainting")
             .define("includePainting", false);
+        MEKANISM_INCLUDE_SPS = builder
+            .comment("Synthesize Mekanism Supercritical Phase Shifter (Polonium -> Antimatter, mekanism:sps) synced with Mekanism's live SPS config when Applied Mekanistics is loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSps")
+            .define("includeSps", true);
+        MEKANISM_INCLUDE_SUN_ASSEMBLE = builder
+            .comment("Adapt Mekanism: Sun Assembler recipes (mekanism:assemble) when Mekanism: Sun and Applied Mekanistics are loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSunAssemble")
+            .define("includeSunAssemble", true);
+        MEKANISM_INCLUDE_SUN_ALLOYER = builder
+            .comment("Adapt Mekanism: Sun Alloyer recipes (mekanism:alloyer) when Mekanism: Sun and Applied Mekanistics are loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSunAlloyer")
+            .define("includeSunAlloyer", true);
+        MEKANISM_INCLUDE_SUN_TRANSMUTATION = builder
+            .comment("Adapt Mekanism: Sun Transmutator recipes (mekanism:transmutation) when Mekanism: Sun is loaded. Disabled by default.")
+            .translation("neoecoae_compat.configuration.mekanism.includeSunTransmutation")
+            .define("includeSunTransmutation", false);
+        MEKANISM_SUN_TRANSMUTATION_BALANCE_MODE = builder
+            .comment("Balance mode for Mekanism: Sun Transmutator (default: true). When enabled, each recipe becomes 1024x input + 1x Transmutator (consumed) -> 1024x output.")
+            .translation("neoecoae_compat.configuration.mekanism.sunTransmutationBalanceMode")
+            .define("sunTransmutationBalanceMode", true);
+        MEKANISM_INCLUDE_MM_RECYCLING = builder
+            .comment("Adapt Mekanism: More Machine Recycler recipes (mekanism:recycling) scaled to deterministic integer ratios (x10, or x100 when needed).")
+            .translation("neoecoae_compat.configuration.mekanism.includeMoreMachineRecycling")
+            .define("includeMoreMachineRecycling", true);
+        MEKANISM_INCLUDE_MM_AMBIENT_GAS_COLLECTOR = builder
+            .comment("Synthesize Mekanism: More Machine Ambient Gas Collector recipe (1x Ambient Gas Collector -> 10 B Unstable Dimensional Gas) when mekmm and Applied Mekanistics are loaded.")
+            .translation("neoecoae_compat.configuration.mekanism.includeMoreMachineAmbientGasCollector")
+            .define("includeMoreMachineAmbientGasCollector", true);
         builder.pop();
 
         SPEC = builder.build();
@@ -256,4 +293,11 @@ public final class CompatConfig {
     public static boolean mekanismIncludePigmentExtracting() { return read(MEKANISM_INCLUDE_PIGMENT_EXTRACTING, false); }
     public static boolean mekanismIncludePigmentMixing() { return read(MEKANISM_INCLUDE_PIGMENT_MIXING, false); }
     public static boolean mekanismIncludePainting() { return read(MEKANISM_INCLUDE_PAINTING, false); }
+    public static boolean mekanismIncludeSps() { return read(MEKANISM_INCLUDE_SPS, true); }
+    public static boolean mekanismIncludeSunAssemble() { return read(MEKANISM_INCLUDE_SUN_ASSEMBLE, true); }
+    public static boolean mekanismIncludeSunAlloyer() { return read(MEKANISM_INCLUDE_SUN_ALLOYER, true); }
+    public static boolean mekanismIncludeSunTransmutation() { return read(MEKANISM_INCLUDE_SUN_TRANSMUTATION, false); }
+    public static boolean mekanismSunTransmutationBalanceMode() { return read(MEKANISM_SUN_TRANSMUTATION_BALANCE_MODE, true); }
+    public static boolean mekanismIncludeMoreMachineRecycling() { return read(MEKANISM_INCLUDE_MM_RECYCLING, true); }
+    public static boolean mekanismIncludeMoreMachineAmbientGasCollector() { return read(MEKANISM_INCLUDE_MM_AMBIENT_GAS_COLLECTOR, true); }
 }

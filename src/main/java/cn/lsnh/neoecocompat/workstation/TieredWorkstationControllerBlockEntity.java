@@ -983,6 +983,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             PendingBatch batch = it.next();
             if (!batch.id.equals(batchId) || batch.processed) continue;
             batch.returningInputs = true;
+            batch.paidAeProgress = BigDecimal.ZERO;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
                 notifyPatternAborted(batch.sourceInterfacePos, batch.unlockStack);
                 it.remove();
@@ -1003,6 +1004,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             PendingBatch batch = it.next();
             if (batch.processed) continue;
             batch.returningInputs = true;
+            batch.paidAeProgress = BigDecimal.ZERO;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
                 notifyPatternAborted(batch.sourceInterfacePos, batch.unlockStack);
                 it.remove();
@@ -1177,6 +1179,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         // Process up to 64 ready batches per tick; locally blocked batches never starve unrelated concurrent orders.
         int budget = 64;
         int firstPauseReason = 0;
+        boolean madeProgressThisTick = false;
         boolean globalThermalBlocked = false;
         boolean legacyCoolantPaidThisTick = false;
 
@@ -1207,6 +1210,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             // 2. Detect cancelled crafting jobs via ECOCraftingJobLifecycle & return remaining inputs cleanly
             if (!batch.returningInputs && batch.craftingJobId != null && isJobTerminated(level, batch.craftingJobId)) {
                 batch.returningInputs = true;
+                batch.paidAeProgress = BigDecimal.ZERO;
                 setChanged();
             }
             if (batch.returningInputs) {
@@ -1282,19 +1286,37 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 legacyCoolantPaidThisTick = true;
             }
 
-            // 7. Determine affordable craft portion (1-tick full batch when power suffices; smooth segmented progression for massive batches!)
+            // 7. Determine affordable craft portion (1-tick full batch when power suffices; smooth segmented progression
+            //    for massive batches; and multi-tick pre-charge accumulation for single ultra-high-energy crafts like SPS!)
             double totalMultiplier = getEffectiveEnergyMultiplier();
+            BigDecimal fePerAe = fePerAeRatio();
             BigDecimal aeUnit = batch.aePerCraft.multiply(BigDecimal.valueOf(totalMultiplier));
             BigDecimal feUnit = batch.fePerCraft.multiply(BigDecimal.valueOf(totalMultiplier));
+            BigDecimal unitAeBudget = aeUnit.add(feUnit.divide(fePerAe, MathContext.DECIMAL128));
 
-            long portion = maxAffordableCrafts(grid, storage, source, aeUnit, feUnit, remaining);
+            long portion = maxAffordableCrafts(grid, storage, source, unitAeBudget, batch.paidAeProgress, remaining, fePerAe);
+            boolean hasMissingExtras = !isCounterEmpty(batch.missingExtraInputs);
             if (portion <= 0L) {
-                if (firstPauseReason == 0) firstPauseReason = 2;
+                // Multi-tick energy pre-charge fallback when even 1 craft exceeds instant available power (e.g. 400M/800M FE SPS).
+                // Verify extra inputs are available for at least 1 craft before charging energy so we never pre-charge stalled batches.
+                if (hasMissingExtras) {
+                    prepareLightningSubstitution(batch, storage, source, 1L, remaining);
+                    if (maxExtraAffordableCrafts(batch, storage, source, 1L, remaining) <= 0L) {
+                        if (firstPauseReason == 0) firstPauseReason = 3;
+                        continue;
+                    }
+                }
+                if (tryPrechargeSingleCraft(grid.getEnergyService(), storage, source, batch, unitAeBudget, fePerAe)) {
+                    budget--;
+                    madeProgressThisTick = true;
+                    setChanged();
+                } else if (firstPauseReason == 0) {
+                    firstPauseReason = 2;
+                }
                 continue;
             }
 
             // 8. Check & shrink portion against extra inputs (with HV lightning substitution & zero partial hoarding)
-            boolean hasMissingExtras = !isCounterEmpty(batch.missingExtraInputs);
             if (hasMissingExtras) {
                 prepareLightningSubstitution(batch, storage, source, portion, remaining);
                 portion = maxExtraAffordableCrafts(batch, storage, source, portion, remaining);
@@ -1304,9 +1326,10 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 }
             }
 
-            BigDecimal aeNeeded = aeUnit.multiply(BigDecimal.valueOf(portion));
-            BigDecimal feNeeded = feUnit.multiply(BigDecimal.valueOf(portion));
-            if (!canPayRecipeEnergy(grid, storage, source, aeNeeded, feNeeded)) {
+            BigDecimal grossAeCost = unitAeBudget.multiply(BigDecimal.valueOf(portion));
+            BigDecimal netAeToDraw = grossAeCost.subtract(batch.paidAeProgress).max(BigDecimal.ZERO);
+            IEnergyService energyService = grid.getEnergyService();
+            if (netAeToDraw.signum() > 0 && !simulateEnergy(energyService, storage, source, netAeToDraw, fePerAe)) {
                 if (firstPauseReason == 0) firstPauseReason = 2;
                 continue;
             }
@@ -1316,18 +1339,20 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 continue;
             }
 
-            if (!payRecipeEnergy(grid, storage, source, aeNeeded, feNeeded)) {
-                if (firstPauseReason == 0) firstPauseReason = 2;
-                continue;
+            if (netAeToDraw.signum() > 0) {
+                executeEnergy(energyService, storage, source, netAeToDraw, fePerAe);
             }
+            batch.paidAeProgress = batch.paidAeProgress.add(netAeToDraw).subtract(grossAeCost).max(BigDecimal.ZERO);
 
             // 9. Advance completed crafts & move proportional outputs
             budget--;
+            madeProgressThisTick = true;
             if (portion >= remaining) {
                 batch.ownedInputs.clear();
                 batch.pendingOutputs.addAll(batch.scheduledOutputs);
                 batch.scheduledOutputs.clear();
                 batch.completedCrafts = batch.craftCount;
+                batch.paidAeProgress = BigDecimal.ZERO;
                 batch.processed = true;
             } else {
                 consumeCounterPortion(batch.ownedInputs, portion, remaining);
@@ -1362,7 +1387,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             }
         }
 
-        lastPauseReason = pendingBatches.isEmpty() ? 0 : firstPauseReason;
+        lastPauseReason = (pendingBatches.isEmpty() || madeProgressThisTick) ? 0 : firstPauseReason;
     }
 
     private BigDecimal fePerAeRatio() {
@@ -1374,36 +1399,81 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         IGrid grid,
         MEStorage storage,
         IActionSource source,
-        BigDecimal aeUnit,
-        BigDecimal feUnit,
-        long remaining
+        BigDecimal unitAeBudget,
+        BigDecimal paidAeProgress,
+        long remaining,
+        BigDecimal fePerAe
     ) {
         if (remaining <= 0L) return 0L;
-        if (aeUnit.signum() <= 0 && feUnit.signum() <= 0) return remaining;
-
-        BigDecimal fePerAe = fePerAeRatio();
-        BigDecimal unitAeBudget = aeUnit.add(feUnit.divide(fePerAe, MathContext.DECIMAL128));
         if (unitAeBudget.signum() <= 0) return remaining;
 
-        BigDecimal fullBudget = unitAeBudget.multiply(BigDecimal.valueOf(remaining));
+        BigDecimal fullNet = unitAeBudget.multiply(BigDecimal.valueOf(remaining))
+            .subtract(paidAeProgress).max(BigDecimal.ZERO);
         IEnergyService energyService = grid.getEnergyService();
         // Fast path: most orders fit in 1 tick without scanning total power ceiling.
-        if (simulateEnergy(energyService, storage, source, fullBudget, fePerAe)) {
+        if (fullNet.signum() <= 0 || simulateEnergy(energyService, storage, source, fullNet, fePerAe)) {
             return remaining;
         }
-        // Segmented path: estimate total available AE across internal buffer + Flux + grid (above idle reserve).
+        // Segmented path: estimate total available AE across internal buffer + Flux + grid (above idle reserve) + pre-charged credit.
         BigDecimal availableAe = estimateAvailableAe(energyService, storage, source, fePerAe);
-        if (availableAe.compareTo(unitAeBudget) < 0) {
+        BigDecimal totalSpendable = availableAe.add(paidAeProgress);
+        if (totalSpendable.compareTo(unitAeBudget) < 0) {
             return 0L;
         }
-        BigDecimal maxPortion = availableAe.divideToIntegralValue(unitAeBudget);
+        BigDecimal maxPortion = totalSpendable.divideToIntegralValue(unitAeBudget);
         long candidate = maxPortion.compareTo(BigDecimal.valueOf(remaining)) >= 0
             ? remaining : maxPortion.longValue();
-        while (candidate > 0L
-            && !simulateEnergy(energyService, storage, source, unitAeBudget.multiply(BigDecimal.valueOf(candidate)), fePerAe)) {
+        while (candidate > 0L) {
+            BigDecimal candidateNet = unitAeBudget.multiply(BigDecimal.valueOf(candidate))
+                .subtract(paidAeProgress).max(BigDecimal.ZERO);
+            if (candidateNet.signum() <= 0 || simulateEnergy(energyService, storage, source, candidateNet, fePerAe)) {
+                break;
+            }
             candidate = candidate == 1L ? 0L : candidate / 2L;
         }
         return candidate;
+    }
+
+    /**
+     * Computes how much AE to pre-charge in a single tick toward an ultra-high-energy single craft
+     * (e.g. 400M/800M FE SPS Polonium -> Antimatter) without exceeding remaining craft cost.
+     */
+    public static BigDecimal computePrechargeStep(BigDecimal unitAeBudget, BigDecimal paidAeProgress, BigDecimal availableAe) {
+        if (unitAeBudget == null || availableAe == null || unitAeBudget.signum() <= 0 || availableAe.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal paid = paidAeProgress == null ? BigDecimal.ZERO : paidAeProgress.max(BigDecimal.ZERO);
+        BigDecimal deficit = unitAeBudget.subtract(paid).max(BigDecimal.ZERO);
+        if (deficit.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal step = availableAe.min(deficit);
+        return step.compareTo(BigDecimal.ONE) >= 0 ? step : BigDecimal.ZERO;
+    }
+
+    private boolean tryPrechargeSingleCraft(
+        IEnergyService energyService,
+        MEStorage storage,
+        IActionSource source,
+        PendingBatch batch,
+        BigDecimal unitAeBudget,
+        BigDecimal fePerAe
+    ) {
+        if (unitAeBudget.signum() <= 0) return false;
+        BigDecimal availableAe = estimateAvailableAe(energyService, storage, source, fePerAe);
+        BigDecimal step = computePrechargeStep(unitAeBudget, batch.paidAeProgress, availableAe);
+        if (step.signum() <= 0) {
+            return false;
+        }
+        if (!simulateEnergy(energyService, storage, source, step, fePerAe)) {
+            step = step.multiply(BigDecimal.valueOf(0.98D));
+            if (step.compareTo(BigDecimal.ONE) < 0 || !simulateEnergy(energyService, storage, source, step, fePerAe)) {
+                return false;
+            }
+        }
+        executeEnergy(energyService, storage, source, step, fePerAe);
+        batch.paidAeProgress = batch.paidAeProgress.add(step);
+        return true;
     }
 
     private BigDecimal estimateAvailableAe(
@@ -2291,6 +2361,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         boolean processed;
         BigDecimal aePerCraft = BigDecimal.ZERO;
         BigDecimal fePerCraft = BigDecimal.ZERO;
+        BigDecimal paidAeProgress = BigDecimal.ZERO;
         @Nullable GenericStack unlockStack;
         final KeyCounter perCraftInputs = new KeyCounter();
         final KeyCounter perCraftOutputs = new KeyCounter();
@@ -2328,6 +2399,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             tag.putBoolean("processed", processed);
             tag.putString("aePerCraft", aePerCraft.toPlainString());
             tag.putString("fePerCraft", fePerCraft.toPlainString());
+            if (paidAeProgress.signum() > 0) tag.putString("paidAeProgress", paidAeProgress.toPlainString());
             if (unlockStack != null) tag.put("unlock", GenericStack.writeTag(registries, unlockStack));
             tag.put("perCraftInputs", writeCounter(perCraftInputs, registries));
             tag.put("perCraftOutputs", writeCounter(perCraftOutputs, registries));
@@ -2355,6 +2427,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             try {
                 if (tag.contains("aePerCraft")) batch.aePerCraft = new BigDecimal(tag.getString("aePerCraft"));
                 if (tag.contains("fePerCraft")) batch.fePerCraft = new BigDecimal(tag.getString("fePerCraft"));
+                if (tag.contains("paidAeProgress")) batch.paidAeProgress = new BigDecimal(tag.getString("paidAeProgress")).max(BigDecimal.ZERO);
             } catch (NumberFormatException ignored) {}
             if (tag.contains("unlock")) batch.unlockStack = GenericStack.readTag(registries, tag.getCompound("unlock"));
             readCounter(tag.getList("perCraftInputs", Tag.TAG_COMPOUND), batch.perCraftInputs, registries);

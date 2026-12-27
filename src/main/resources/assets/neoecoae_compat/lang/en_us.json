@@ -1,5 +1,6 @@
 {
   "item.neoecoae_compat.workstation_module_enderio": "Ender IO Integrated Working Station Upgrade Card",
+  "item.neoecoae_compat.workstation_module_mekanism_basic": "Basic Mekanism Integrated Working Station Upgrade Card",
   "item.neoecoae_compat.workstation_module_mekanism": "Mekanism Integrated Working Station Upgrade Card",
 
   "block.neoecoae_compat.compact_workstation_controller": "Compact Integrated Working Station",
@@ -17,6 +18,8 @@
 
   "gui.neoecoae_compat.workstation.module.enderio": "Ender IO",
   "gui.neoecoae_compat.workstation.module_short.enderio": "EIO",
+  "gui.neoecoae_compat.workstation.module.mekanism_basic": "Basic Mekanism",
+  "gui.neoecoae_compat.workstation.module_short.mekanism_basic": "MEK-I",
   "gui.neoecoae_compat.workstation.module.mekanism": "Mekanism",
   "gui.neoecoae_compat.workstation.module_short.mekanism": "MEK",
 
@@ -115,6 +118,7 @@
   "recipe_type.neoecoae.enderio.slicing": "Ender IO: Slice'N'Splice",
   "recipe_type.neoecoae.enderio.sag_milling": "Ender IO: SAG Mill",
 
+  "recipe_type.neoecoae.minecraft.smelting": "Mekanism: Energized Smelter (Smelting)",
   "recipe_type.neoecoae.mekanism.crushing": "Mekanism: Crusher",
   "recipe_type.neoecoae.mekanism.enriching": "Mekanism: Enrichment Chamber",
   "recipe_type.neoecoae.mekanism.smelting": "Mekanism: Energized Smelter",
@@ -140,6 +144,12 @@
   "recipe_type.neoecoae.mekanism.pigment_extracting": "Mekanism: Pigment Extractor",
   "recipe_type.neoecoae.mekanism.pigment_mixing": "Mekanism: Pigment Mixer",
   "recipe_type.neoecoae.mekanism.painting": "Mekanism: Painting Machine",
+  "recipe_type.neoecoae.mekanism.sps": "Mekanism: Supercritical Phase Shifter (SPS)",
+  "recipe_type.neoecoae.mekanism.assemble": "Mekanism: Sun Assembler",
+  "recipe_type.neoecoae.mekanism.alloyer": "Mekanism: Sun Alloyer",
+  "recipe_type.neoecoae.mekanism.transmutation": "Mekanism: Sun Transmutator",
+  "recipe_type.neoecoae.mekanism.recycling": "Mekanism: More Machine Recycler",
+  "recipe_type.neoecoae.mekanism.ambient_gas_collector": "Mekanism: More Machine Ambient Gas Collector",
 
   "neoecoae_compat.configuration.title": "Neo ECO Workstation Compat Configuration",
   "neoecoae_compat.configuration.enderio": "Ender IO Recipe Toggles",
@@ -176,6 +186,13 @@
   "neoecoae_compat.configuration.mekanism.includePigmentExtracting": "Enable Pigment Extractor Recipes",
   "neoecoae_compat.configuration.mekanism.includePigmentMixing": "Enable Pigment Mixer Recipes",
   "neoecoae_compat.configuration.mekanism.includePainting": "Enable Painting Machine Recipes",
+  "neoecoae_compat.configuration.mekanism.includeSps": "Enable SPS (Polonium -> Antimatter) Recipe",
+  "neoecoae_compat.configuration.mekanism.includeSunAssemble": "Enable Mekanism: Sun Assembler Recipes",
+  "neoecoae_compat.configuration.mekanism.includeSunAlloyer": "Enable Mekanism: Sun Alloyer Recipes",
+  "neoecoae_compat.configuration.mekanism.includeSunTransmutation": "Enable Mekanism: Sun Transmutator Recipes",
+  "neoecoae_compat.configuration.mekanism.sunTransmutationBalanceMode": "Transmutator Balance Mode (1024x Input + 1x Transmutator -> 1024x Output)",
+  "neoecoae_compat.configuration.mekanism.includeMoreMachineRecycling": "Enable More Machine Recycler Recipes (x10 / x100 Exact Scaling)",
+  "neoecoae_compat.configuration.mekanism.includeMoreMachineAmbientGasCollector": "Enable Ambient Gas Collector Recipe (1x Machine -> 10 B Unstable Dimensional Gas)",
   "gui.neoecoae_compat.multiblock.preview.compact_parallel_help": "Base parallelism 64, 0.5x energy, 1 upgrade card slot, 63-slot pattern bus.",
   "gui.neoecoae_compat.multiblock.preview.compact_max_parallel_help": "Overclocked ceiling: T4 512 / T6 8,192 / T9 65,536 (requires cooling/thermal conditions).",
   "gui.neoecoae_compat.multiblock.preview.compact_structure_help": "Compact 2x2x2 (8 blocks); optional ECO Smart Cooling Module fits at back upper-right (1,1,1).",

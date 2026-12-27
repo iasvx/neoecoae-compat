@@ -5,6 +5,7 @@ import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
 import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
+import cn.dancingsnow.neoecoae.recipe.IntegratedWorkingStationRecipe;
 import cn.dancingsnow.neoecoae.recipe.LargeIntegratedWorkingStationRecipe;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipe;
@@ -95,16 +96,21 @@ class CompatUnitTests {
     @Test
     void upgradeCardsAreRegisteredAndAcceptedByWorkstation() {
         var eioItem = BuiltInRegistries.ITEM.getOptional(ModItems.ENDERIO_CARD_ID);
+        var mekBasicItem = BuiltInRegistries.ITEM.getOptional(ModItems.MEKANISM_BASIC_CARD_ID);
         var mekItem = BuiltInRegistries.ITEM.getOptional(ModItems.MEKANISM_CARD_ID);
         assertTrue(eioItem.isPresent(), "Ender IO upgrade card item should be registered");
+        assertTrue(mekBasicItem.isPresent(), "Basic Mekanism upgrade card item should be registered");
         assertTrue(mekItem.isPresent(), "Mekanism upgrade card item should be registered");
 
         ItemStack eioStack = new ItemStack(eioItem.get());
+        ItemStack mekBasicStack = new ItemStack(mekBasicItem.get());
         ItemStack mekStack = new ItemStack(mekItem.get());
         assertTrue(LargeWorkstationModule.isUpgradeCard(eioStack));
+        assertTrue(LargeWorkstationModule.isUpgradeCard(mekBasicStack));
         assertTrue(LargeWorkstationModule.isUpgradeCard(mekStack));
 
         assertEquals(EnderIOWorkstationCompat.MODULE_ID, ECOWorkstationModules.fromCard(eioStack).id());
+        assertEquals(MekanismWorkstationCompat.BASIC_MODULE_ID, ECOWorkstationModules.fromCard(mekBasicStack).id());
         assertEquals(MekanismWorkstationCompat.MODULE_ID, ECOWorkstationModules.fromCard(mekStack).id());
     }
 
@@ -142,6 +148,30 @@ class CompatUnitTests {
                 }
             }
         }
+
+        // Verify Basic Mekanism Card single-block Integrated Working Station recipe (no empty card, 8 Pattern Providers + 16 Ultimate Control Circuits)
+        String basicPath = "/data/neoecoae_compat/recipe/integrated_working_station/workstation_module_mekanism_basic.json";
+        try (var stream = CompatUnitTests.class.getResourceAsStream(basicPath)) {
+            assertNotNull(stream, "Missing Basic Mekanism card recipe: " + basicPath);
+            String content = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            JsonObject json = JsonParser.parseString(content).getAsJsonObject();
+            var parsed = IntegratedWorkingStationRecipe.Serializer.CODEC.codec().parse(ops, json);
+            assertTrue(parsed.result().isPresent(), "Failed to decode basic Mekanism recipe: " + parsed.error());
+            var recipe = parsed.result().get();
+            assertEquals(ModItems.MEKANISM_BASIC_CARD_ID, BuiltInRegistries.ITEM.getKey(recipe.itemOutput().getItem()));
+            var inputCounts = new java.util.HashMap<ResourceLocation, Integer>();
+            for (var ing : recipe.inputItems()) {
+                for (var stack : ing.ingredient().getItems()) {
+                    inputCounts.put(BuiltInRegistries.ITEM.getKey(stack.getItem()), ing.count());
+                }
+            }
+            assertNull(inputCounts.get(ResourceLocation.parse("neoecoae:integrated_working_station_module_empty")),
+                "Basic Mekanism card must NOT require empty upgrade card");
+            assertEquals(8, inputCounts.get(ResourceLocation.parse("ae2:pattern_provider")));
+            assertEquals(16, inputCounts.get(ResourceLocation.parse("mekanism:ultimate_control_circuit")));
+            assertEquals(1, inputCounts.get(ResourceLocation.parse("mekanism:osmium_compressor")));
+            assertEquals(1, inputCounts.get(ResourceLocation.parse("mekanism:chemical_oxidizer")));
+        }
     }
 
     @Test
@@ -162,9 +192,8 @@ class CompatUnitTests {
         );
         manager.replaceRecipes(List.of(new RecipeHolder<>(recipeId, alloyRecipe)));
 
-        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
-        assertEquals(1, groups.size());
-        LargeWorkstationRecipeGroup group = groups.getFirst();
+        LargeWorkstationRecipeGroup group = LargeWorkstationRecipes.getGroup(manager, regs, recipeId);
+        assertNotNull(group, "Ender IO alloy smelting recipe should adapt");
         assertTrue(group.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty(),
             "Must require Ender IO upgrade card");
         var unlocked = group.availableVariants(EnderIOWorkstationCompat.MODULE_ID);
@@ -250,9 +279,9 @@ class CompatUnitTests {
             new RecipeHolder<>(chanceSagId, chanceSag)
         ));
 
-        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
-        assertEquals(4, groups.size(), "All 4 Ender IO Slicing & SAG Mill recipes should adapt");
-        for (var g : groups) {
+        for (ResourceLocation id : List.of(sliceId, ingotSagId, oreSagId, chanceSagId)) {
+            LargeWorkstationRecipeGroup g = LargeWorkstationRecipes.getGroup(manager, regs, id);
+            assertNotNull(g, "Expected Ender IO recipe group for " + id);
             assertTrue(g.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty());
             assertEquals(1, g.availableVariants(EnderIOWorkstationCompat.MODULE_ID).size());
         }
@@ -387,10 +416,12 @@ class CompatUnitTests {
         ));
 
         List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
-        // Combiner (mekanism:combining) and Precision Sawmill (mekanism:sawing) are disabled by default in CompatConfig
-        assertEquals(7, groups.size(), "7 enabled Mekanism test recipes (including minecraft:smelting for Energized Smelter) should adapt");
+        // 7 enabled Mekanism test recipes + 1 synthetic SPS Polonium -> Antimatter recipe
+        assertEquals(8, groups.size(), "7 enabled Mekanism test recipes + synthetic SPS should adapt");
         assertNull(LargeWorkstationRecipes.getGroup(manager, regs, combineId), "Combiner should be disabled by default");
         assertNull(LargeWorkstationRecipes.getGroup(manager, regs, sawId), "Sawmill should be disabled by default");
+        assertNotNull(LargeWorkstationRecipes.getGroup(manager, regs, MekanismWorkstationCompat.SPS_RECIPE_ID),
+            "Synthetic SPS Polonium -> Antimatter recipe must be injected");
 
         // Verify vanilla minecraft:smelting adapts into Mekanism Energized Smelter (50 J/t * 200t = 4,000 FE)
         LargeWorkstationRecipe smelt = LargeWorkstationRecipes.getGroup(manager, regs, vanillaSmeltId).representative();
@@ -430,12 +461,36 @@ class CompatUnitTests {
         assertFalse(CompatConfig.mekanismIncludePigmentExtracting());
         assertFalse(CompatConfig.mekanismIncludePigmentMixing());
         assertFalse(CompatConfig.mekanismIncludePainting());
+        assertTrue(CompatConfig.mekanismIncludeSps());
+        assertTrue(CompatConfig.mekanismIncludeSunAssemble());
+        assertTrue(CompatConfig.mekanismIncludeSunAlloyer());
+        assertFalse(CompatConfig.mekanismIncludeSunTransmutation());
+        assertTrue(CompatConfig.mekanismSunTransmutationBalanceMode());
+        assertTrue(CompatConfig.mekanismIncludeMoreMachineRecycling());
+        assertTrue(CompatConfig.mekanismIncludeMoreMachineAmbientGasCollector());
 
         for (LargeWorkstationRecipeGroup group : groups) {
             assertTrue(group.availableVariants(ResourceLocation.parse("neoecoae:regular")).isEmpty(),
                 "Mekanism recipe must be locked without Mekanism card: " + group.representative().id());
             assertEquals(1, group.availableVariants(MekanismWorkstationCompat.MODULE_ID).size(),
-                "Mekanism recipe must unlock with Mekanism card: " + group.representative().id());
+                "Full Mekanism card must unlock every basic and advanced Mekanism recipe: " + group.representative().id());
+        }
+
+        // Verify two-tier card split: Basic card unlocks crushing/smelting/infusing; locks purifying/prc/chemInfuse/separate/SPS
+        for (ResourceLocation basicId : List.of(crushId, vanillaSmeltId, infuseId)) {
+            LargeWorkstationRecipeGroup g = LargeWorkstationRecipes.getGroup(manager, regs, basicId);
+            assertEquals(1, g.availableVariants(MekanismWorkstationCompat.BASIC_MODULE_ID).size(),
+                "Basic Mekanism card must unlock " + basicId);
+            assertEquals(1, g.availableVariants(MekanismWorkstationCompat.MODULE_ID).size(),
+                "Full Mekanism card must downward-compat unlock " + basicId);
+            assertTrue(g.supportedModules().contains(MekanismWorkstationCompat.BASIC_MODULE_ID));
+            assertTrue(g.supportedModules().contains(MekanismWorkstationCompat.MODULE_ID));
+        }
+        for (ResourceLocation advId : List.of(purifyId, prcId, chemInfuseId, separateId, MekanismWorkstationCompat.SPS_RECIPE_ID)) {
+            LargeWorkstationRecipeGroup g = LargeWorkstationRecipes.getGroup(manager, regs, advId);
+            assertTrue(g.availableVariants(MekanismWorkstationCompat.BASIC_MODULE_ID).isEmpty(),
+                "Basic Mekanism card must NOT unlock advanced recipe " + advId);
+            assertEquals(1, g.availableVariants(MekanismWorkstationCompat.MODULE_ID).size());
         }
 
         // Verify perTickUsage scaling on Purifying Chamber (1 mB/t * 200t = 200 mB Oxygen)
@@ -471,14 +526,33 @@ class CompatUnitTests {
         assertEquals(1, prc.extraInputs().size());
         assertEquals(1, prc.additionalOutputs().size());
 
-        // Verify all 25 Mekanism recipe types + vanilla minecraft:smelting (Energized Smelter) are registered
+        // Verify two-tier Mekanism source type split: Basic (9 types, no Combiner) + Full (18 types incl. Combiner & SPS) = 27 total
+        var basicMekModule = ECOWorkstationModules.find(MekanismWorkstationCompat.BASIC_MODULE_ID);
         var mekModule = ECOWorkstationModules.find(MekanismWorkstationCompat.MODULE_ID);
+        assertNotNull(basicMekModule);
         assertNotNull(mekModule);
-        assertEquals(26, mekModule.sourceTypes().size());
-        assertTrue(mekModule.sourceTypes().contains(MekanismWorkstationCompat.MINECRAFT_SMELTING_TYPE));
+        assertEquals(9, basicMekModule.sourceTypes().size());
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_CRUSHING));
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismWorkstationCompat.MINECRAFT_SMELTING_TYPE));
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_METALLURGIC_INFUSING));
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_COMPRESSING));
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_OXIDIZING));
+        assertTrue(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_CHEMICAL_CONVERSION));
+        assertFalse(basicMekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_COMBINING), "Combiner must NOT be in Basic card");
+
+        assertEquals(18, mekModule.sourceTypes().size());
+        assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_COMBINING));
+        assertTrue(mekModule.sourceTypes().contains(MekanismWorkstationCompat.SPS_TYPE));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PAINTING));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_EXTRACTING));
         assertTrue(mekModule.sourceTypes().contains(MekanismRecipeTypes.NAME_PIGMENT_MIXING));
+
+        // Verify ECOWorkstationModules.unlocks downward compatibility via ECOWorkstationModulesMixin
+        assertTrue(ECOWorkstationModules.unlocks(MekanismWorkstationCompat.MODULE_ID, MekanismRecipeTypes.NAME_CRUSHING));
+        assertTrue(ECOWorkstationModules.unlocks(MekanismWorkstationCompat.MODULE_ID, MekanismRecipeTypes.NAME_COMPRESSING));
+        assertTrue(ECOWorkstationModules.unlocks(MekanismWorkstationCompat.MODULE_ID, MekanismWorkstationCompat.SPS_TYPE));
+        assertFalse(ECOWorkstationModules.unlocks(MekanismWorkstationCompat.BASIC_MODULE_ID, MekanismRecipeTypes.NAME_COMBINING));
+        assertFalse(ECOWorkstationModules.unlocks(MekanismWorkstationCompat.BASIC_MODULE_ID, MekanismWorkstationCompat.SPS_TYPE));
 
         // Verify JEI chemical slot layout assignment
         assertTrue(MekanismJeiHelper.hasChemicalSlot(infuse));
@@ -528,8 +602,10 @@ class CompatUnitTests {
             ))
         ));
 
-        List<LargeWorkstationRecipeGroup> groups = LargeWorkstationRecipes.getGroups(manager, regs);
-        assertEquals(2, groups.size(), "Bidirectional rotary recipe must produce BOTH Fluid->Chemical and Chemical->Fluid groups");
+        assertNotNull(LargeWorkstationRecipes.getGroup(manager, regs, rotaryId),
+            "Decondensentrating (Fluid -> Chemical) rotary group must be present");
+        assertNotNull(LargeWorkstationRecipes.getGroup(manager, regs, condenseId),
+            "Condensentrating (Chemical -> Fluid) rotary group must be present");
 
         // 1. Decondensentrating (蒸发/去冷凝): Water -> Water Vapor
         LargeWorkstationRecipe decondense = LargeWorkstationRecipes.getGroup(manager, regs, rotaryId).representative();
@@ -643,6 +719,11 @@ class CompatUnitTests {
             EnderIOWorkstationCompat.MODULE_ID,
             cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlockEntity
                 .resolveCompactTerminalModule(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.ENDERIO_CARD_ID))).id()
+        );
+        assertEquals(
+            MekanismWorkstationCompat.BASIC_MODULE_ID,
+            cn.lsnh.neoecocompat.workstation.TieredWorkstationInterfaceBlockEntity
+                .resolveCompactTerminalModule(new ItemStack(BuiltInRegistries.ITEM.get(ModItems.MEKANISM_BASIC_CARD_ID))).id()
         );
         assertEquals(
             MekanismWorkstationCompat.MODULE_ID,
@@ -781,6 +862,7 @@ class CompatUnitTests {
         );
         List<String> expectedItemIds = new java.util.ArrayList<>();
         expectedItemIds.add(ModItems.ENDERIO_CARD_ID.toString());
+        expectedItemIds.add(ModItems.MEKANISM_BASIC_CARD_ID.toString());
         expectedItemIds.add(ModItems.MEKANISM_CARD_ID.toString());
         for (var block : ModBlocks.allBlocks()) {
             expectedItemIds.add(block.getId().toString());
@@ -918,6 +1000,167 @@ class CompatUnitTests {
         assertEquals(0L, remCrafts);
         assertEquals(0L, remAmount);
         assertEquals(totalAmount, deliveredSum, "Segmented output portions must sum to exact original total");
+    }
+
+    @Test
+    void spsSyntheticRecipeAndMultiTickPrechargeWorkEndToEnd() {
+        var regs = registries();
+        RecipeManager manager = new RecipeManager(regs);
+        manager.replaceRecipes(List.of());
+
+        LargeWorkstationRecipeGroup spsGroup = LargeWorkstationRecipes.getGroup(manager, regs, MekanismWorkstationCompat.SPS_RECIPE_ID);
+        assertNotNull(spsGroup, "Synthetic SPS recipe must be registered via CrystalScienceWorkstationRecipesMixin");
+        assertTrue(spsGroup.availableVariants(MekanismWorkstationCompat.BASIC_MODULE_ID).isEmpty());
+        assertEquals(1, spsGroup.availableVariants(MekanismWorkstationCompat.MODULE_ID).size());
+
+        LargeWorkstationRecipe sps = spsGroup.representative();
+        assertEquals(MekanismWorkstationCompat.SPS_TYPE, sps.sourceType());
+        assertEquals(400_000_000L, sps.feEnergy(), "Default 1000 mB * 1,000,000 J/mB = 1 GJ = 400M FE");
+        assertEquals(1, sps.extraInputs().size());
+        assertEquals(1000L, sps.extraInputs().getFirst().amount());
+        assertEquals(1, sps.additionalOutputs().size());
+        assertEquals(1L, sps.additionalOutputs().getFirst().amount());
+        assertTrue(MekanismJeiHelper.usesLeftTankForChemical(sps));
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(sps));
+
+        // Verify pattern matching at 1x and 1000x scale (1,000,000 mB Polonium -> 1,000 mB Antimatter)
+        var polonium = chemical("polonium");
+        var antimatter = chemical("antimatter");
+        KeyCounter in1000 = new KeyCounter();
+        in1000.add(MekanismKey.of(new ChemicalStack(polonium, 1L)), 1_000_000L);
+        KeyCounter out1000 = new KeyCounter();
+        out1000.add(MekanismKey.of(new ChemicalStack(antimatter, 1L)), 1_000L);
+        assertEquals(1_000L, sps.matchingMultiplier(in1000, out1000));
+
+        // Verify custom SPS config scaling helper (e.g. 500 mB * 2,000,000 J/mB = 400M FE)
+        LargeWorkstationRecipe customSps = MekanismWorkstationCompat.buildSpsRecipe(500, 2_000_000L);
+        assertNotNull(customSps);
+        assertEquals(500L, customSps.extraInputs().getFirst().amount());
+        assertEquals(400_000_000L, customSps.feEnergy());
+
+        // Verify multi-tick pre-charge accumulator completes an 800M FE (400M AE) Mega SPS single craft across 8 ticks at 50M AE/t
+        java.math.BigDecimal unitAe = java.math.BigDecimal.valueOf(400_000_000L);
+        java.math.BigDecimal paid = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal tickPower = java.math.BigDecimal.valueOf(50_000_000L);
+        int ticks = 0;
+        while (paid.compareTo(unitAe) < 0) {
+            java.math.BigDecimal step = TieredWorkstationControllerBlockEntity.computePrechargeStep(unitAe, paid, tickPower);
+            assertTrue(step.signum() > 0, "Pre-charge step must make positive progress");
+            paid = paid.add(step);
+            ticks++;
+            assertTrue(ticks <= 20, "Pre-charge must converge cleanly");
+        }
+        assertEquals(8, ticks);
+        assertEquals(0, unitAe.compareTo(paid), "Pre-charge must never overpay beyond exact single-craft cost");
+        assertEquals(java.math.BigDecimal.ZERO,
+            TieredWorkstationControllerBlockEntity.computePrechargeStep(unitAe, paid, tickPower));
+    }
+
+    @Test
+    void mekanismAddonAdaptersAndJeiPluginWorkCleanly() {
+        // 1. mekmm Recycler scaling: x10 when exact, x100 when not (0.17 -> 100:17, 0.43 -> 100:43)
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(10, 1), MekanismWorkstationCompat.computeRecyclerScale(0.1D));
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(10, 2), MekanismWorkstationCompat.computeRecyclerScale(0.2D));
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(100, 17), MekanismWorkstationCompat.computeRecyclerScale(0.17D));
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(100, 43), MekanismWorkstationCompat.computeRecyclerScale(0.43D));
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(1, 1), MekanismWorkstationCompat.computeRecyclerScale(1.0D));
+        assertEquals(new MekanismWorkstationCompat.RecyclerScale(1000, 4), MekanismWorkstationCompat.computeRecyclerScale(0.004D));
+
+        LargeWorkstationRecipe dirtRecycle = MekanismWorkstationCompat.buildRecyclerRecipe(
+            NeoEcoCompat.id("test/recycle_dirt"),
+            SizedIngredient.of(Items.DIRT, 1),
+            new ItemStack(Items.COAL, 1),
+            0.17D
+        );
+        assertEquals(100, dirtRecycle.display().inputItems().getFirst().count());
+        assertEquals(17, dirtRecycle.display().itemOutput().getCount());
+        assertEquals(400_000L, dirtRecycle.feEnergy());
+
+        // 2. Mekanism: Sun Transmutator balance mode (1024x input + 1x consumed machine -> 1024x output) vs raw mode
+        LargeWorkstationRecipe balancedTransmute = MekanismWorkstationCompat.buildTransmutationRecipe(
+            NeoEcoCompat.id("test/transmute_balanced"),
+            SizedIngredient.of(Items.STONE, 1),
+            new ItemStack(Items.OBSIDIAN, 1),
+            true,
+            Items.NETHER_STAR
+        );
+        assertEquals(2, balancedTransmute.display().inputItems().size());
+        assertEquals(1024, balancedTransmute.display().inputItems().get(0).count());
+        assertEquals(1, balancedTransmute.display().inputItems().get(1).count());
+        assertEquals(1024, balancedTransmute.display().itemOutput().getCount());
+        assertEquals(4_096_000L, balancedTransmute.feEnergy());
+        KeyCounter tmIn = new KeyCounter();
+        tmIn.add(AEItemKey.of(Items.STONE), 1024);
+        tmIn.add(AEItemKey.of(Items.NETHER_STAR), 1);
+        KeyCounter tmOut = new KeyCounter();
+        tmOut.add(AEItemKey.of(Items.OBSIDIAN), 1024);
+        assertEquals(1L, balancedTransmute.matchingMultiplier(tmIn, tmOut));
+
+        LargeWorkstationRecipe rawTransmute = MekanismWorkstationCompat.buildTransmutationRecipe(
+            NeoEcoCompat.id("test/transmute_raw"),
+            SizedIngredient.of(Items.STONE, 1),
+            new ItemStack(Items.OBSIDIAN, 1),
+            false,
+            null
+        );
+        assertEquals(1, rawTransmute.display().inputItems().size());
+        assertEquals(1, rawTransmute.display().itemOutput().getCount());
+        assertEquals(4_000L, rawTransmute.feEnergy());
+
+        // 3. mekmm Ambient Gas Collector synthetic recipe (1x machine -> 10,000 mB = 10 B gas)
+        LargeWorkstationRecipe gasCollector = MekanismWorkstationCompat.buildAmbientGasCollectorRecipe(
+            Items.DISPENSER,
+            ResourceLocation.fromNamespaceAndPath("mekanism", "hydrogen")
+        );
+        assertNotNull(gasCollector);
+        assertEquals(MekanismWorkstationCompat.MM_AMBIENT_GAS_COLLECTOR_TYPE, gasCollector.sourceType());
+        assertEquals(1, gasCollector.display().inputItems().getFirst().count());
+        assertEquals(10_000L, gasCollector.additionalOutputs().getFirst().amount());
+        assertTrue(MekanismJeiHelper.usesRightTankForChemical(gasCollector));
+        KeyCounter gcIn = new KeyCounter();
+        gcIn.add(AEItemKey.of(Items.DISPENSER), 3);
+        KeyCounter gcOut = new KeyCounter();
+        gcOut.add(MekanismKey.of(new ChemicalStack(chemical("hydrogen"), 1L)), 30_000L);
+        assertEquals(3L, gasCollector.matchingMultiplier(gcIn, gcOut));
+
+        // 4. JEI plugin bytecode verification (verifies @JeiPlugin discovery annotation & both controllers registered as catalysts)
+        var jeiPlugin = new cn.lsnh.neoecocompat.compat.jei.CompatJeiPlugin();
+        assertEquals(NeoEcoCompat.id("jei_plugin"), jeiPlugin.getPluginUid());
+        try (var clsStream = cn.lsnh.neoecocompat.compat.jei.CompatJeiPlugin.class.getResourceAsStream("CompatJeiPlugin.class")) {
+            assertNotNull(clsStream);
+            var node = new org.objectweb.asm.tree.ClassNode();
+            new org.objectweb.asm.ClassReader(clsStream).accept(node, 0);
+            boolean hasJeiPluginAnnotation =
+                (node.visibleAnnotations != null && node.visibleAnnotations.stream().anyMatch(a -> "Lmezz/jei/api/JeiPlugin;".equals(a.desc)))
+                || (node.invisibleAnnotations != null && node.invisibleAnnotations.stream().anyMatch(a -> "Lmezz/jei/api/JeiPlugin;".equals(a.desc)));
+            assertTrue(hasJeiPluginAnnotation, "CompatJeiPlugin must carry @JeiPlugin bytecode annotation for JEI discovery");
+            assertTrue(node.interfaces.contains("mezz/jei/api/IModPlugin"));
+
+            var regMethod = node.methods.stream()
+                .filter(m -> "registerRecipeCatalysts".equals(m.name))
+                .findFirst().orElseThrow();
+            boolean refsLargeType = false;
+            boolean refsCompact = false;
+            boolean refsMega = false;
+            boolean callsAddCatalysts = false;
+            for (var insn = regMethod.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof org.objectweb.asm.tree.FieldInsnNode f) {
+                    if ("LARGE_WORKING_STATION_TYPE".equals(f.name)) refsLargeType = true;
+                    if ("COMPACT_CONTROLLER".equals(f.name)) refsCompact = true;
+                    if ("MEGA_CONTROLLER".equals(f.name)) refsMega = true;
+                } else if (insn instanceof org.objectweb.asm.tree.MethodInsnNode m) {
+                    if ("addRecipeCatalysts".equals(m.name) || "addRecipeCatalyst".equals(m.name)) {
+                        callsAddCatalysts = true;
+                    }
+                }
+            }
+            assertTrue(refsLargeType, "CompatJeiPlugin must target NeoECOAEJeiPlugin.LARGE_WORKING_STATION_TYPE");
+            assertTrue(refsCompact, "CompatJeiPlugin must register COMPACT_CONTROLLER");
+            assertTrue(refsMega, "CompatJeiPlugin must register MEGA_CONTROLLER");
+            assertTrue(callsAddCatalysts, "CompatJeiPlugin must invoke addRecipeCatalysts");
+        } catch (IOException e) {
+            fail("Failed to inspect CompatJeiPlugin bytecode", e);
+        }
     }
 
     @Test

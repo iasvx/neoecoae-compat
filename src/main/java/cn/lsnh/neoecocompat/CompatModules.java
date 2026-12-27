@@ -15,10 +15,14 @@ public final class CompatModules {
         }
         if (modList.isLoaded("mekanism")) {
             boolean appMekLoaded = modList.isLoaded("appmek");
-            MekanismWorkstationCompat.register(appMekLoaded);
+            boolean mekanismSunLoaded = modList.isLoaded("mekanismsun");
+            boolean mekmmLoaded = modList.isLoaded("mekmm");
+            MekanismWorkstationCompat.register(appMekLoaded, mekanismSunLoaded, mekmmLoaded);
             NeoEcoCompat.LOGGER.info(
-                "Registered NeoECOAE Large Working Station compatibility for Mekanism (Applied Mekanistics chemical bridge: {}).",
-                appMekLoaded ? "enabled" : "disabled"
+                "Registered NeoECOAE Large Working Station compatibility for Mekanism (appmek: {}, mekanismsun: {}, mekmm: {}).",
+                appMekLoaded ? "enabled" : "disabled",
+                mekanismSunLoaded ? "enabled" : "disabled",
+                mekmmLoaded ? "enabled" : "disabled"
             );
         }
     }
