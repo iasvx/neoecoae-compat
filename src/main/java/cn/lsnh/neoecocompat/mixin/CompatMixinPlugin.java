@@ -42,9 +42,12 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith("LargeWorkingStationCategoryMixin")
-            || mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
+        if (mixinClassName.endsWith("LargeWorkingStationCategoryMixin")) {
             return enableJeiChemicalMixins;
+        }
+        if (mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
+            return enableMekanismMixins
+                && classExists("cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay");
         }
         if (mixinClassName.endsWith("LargeWorkstationRecipeSourcesMixin")
             || mixinClassName.endsWith("ECOWorkstationModulesMixin")) {

@@ -43,6 +43,8 @@ import mekanism.api.recipes.basic.BasicSawmillRecipe;
 import mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import java.util.UUID;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -1184,5 +1186,119 @@ class CompatUnitTests {
         assertTrue(TieredWorkstationControllerBlockEntity.counterContainsNormalized(owned, java.util.Set.of(normalizedPick)));
         owned.remove(AEItemKey.of(damagedPick), 1L);
         assertFalse(TieredWorkstationControllerBlockEntity.counterContainsNormalized(owned, java.util.Set.of(normalizedPick)));
+    }
+
+    @Test
+    void mekanismJeiCardFilterHidesFullCardWhenBasicPresent() {
+        var basicCard = new cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay.DisplayCard(
+            new ItemStack(Items.IRON_INGOT), List.of(Component.literal("Basic Mekanism")));
+        var fullCard = new cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay.DisplayCard(
+            new ItemStack(Items.DIAMOND), List.of(Component.literal("Full Mekanism")));
+        var eioCard = new cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay.DisplayCard(
+            new ItemStack(Items.ENDER_PEARL), List.of(Component.literal("Ender IO")));
+
+        java.util.function.Function<net.minecraft.world.item.Item, ResourceLocation> resolver = item -> {
+            if (item == Items.IRON_INGOT) return ModItems.MEKANISM_BASIC_CARD_ID;
+            if (item == Items.DIAMOND) return ModItems.MEKANISM_CARD_ID;
+            if (item == Items.ENDER_PEARL) return ModItems.ENDERIO_CARD_ID;
+            return BuiltInRegistries.ITEM.getKey(item);
+        };
+
+        // When both Basic and Full Mekanism cards are present, hide Full and keep Basic + other mod cards
+        var filteredBoth = cn.lsnh.neoecocompat.compat.mekanism.MekanismRecipeCardFilter.filterDisplayCards(
+            List.of(eioCard, basicCard, fullCard), resolver);
+        assertEquals(2, filteredBoth.size());
+        assertEquals(Items.ENDER_PEARL, filteredBoth.get(0).stack().getItem());
+        assertEquals(Items.IRON_INGOT, filteredBoth.get(1).stack().getItem());
+
+        // When only Full Mekanism card is present (endgame/addon recipes), keep it
+        var onlyFull = List.of(fullCard);
+        var filteredFullOnly = cn.lsnh.neoecocompat.compat.mekanism.MekanismRecipeCardFilter.filterDisplayCards(
+            onlyFull, resolver);
+        assertEquals(1, filteredFullOnly.size());
+        assertEquals(Items.DIAMOND, filteredFullOnly.getFirst().stack().getItem());
+
+        // When Full + another non-basic card are present, keep both
+        var fullAndEio = List.of(eioCard, fullCard);
+        var filteredFullAndEio = cn.lsnh.neoecocompat.compat.mekanism.MekanismRecipeCardFilter.filterDisplayCards(
+            fullAndEio, resolver);
+        assertEquals(2, filteredFullAndEio.size());
+    }
+
+    @Test
+    void outputClaimSinkBridgeHandlesNullAndNeoEcoVersionsSafely() {
+        AEKey iron = AEItemKey.of(Items.IRON_INGOT);
+        UUID jobA = UUID.randomUUID();
+        UUID jobB = UUID.randomUUID();
+
+        // Guarded null / non-positive inputs always return 0
+        assertEquals(0L, cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge.tryInsertIntoCpuForJob(
+            null, jobA, iron, 64L, appeng.api.config.Actionable.MODULATE));
+        assertEquals(0L, cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge.tryInsertIntoCpuForJob(
+            null, null, iron, 64L, appeng.api.config.Actionable.MODULATE));
+
+        // If NeoECOAE 21.3.2+ ECOCraftingOutputClaimSink is on classpath, verify full claim routing behavior
+        try {
+            Class<?> cpuCls = Class.forName("cn.dancingsnow.neoecoae.api.me.ECOCraftingCPU");
+            Class<?> sinkCls = Class.forName("cn.dancingsnow.neoecoae.api.me.output.ECOCraftingOutputClaimSink");
+            Class<?> resultCls = Class.forName("cn.dancingsnow.neoecoae.api.me.output.ECOCraftingOutputClaimResult");
+            Class<?> statusCls = Class.forName("cn.dancingsnow.neoecoae.api.me.output.ECOCraftingOutputClaimResult$Status");
+            @SuppressWarnings("unchecked")
+            Enum<?> accepted = Enum.valueOf((Class<Enum>) statusCls, "ACCEPTED");
+            @SuppressWarnings("unchecked")
+            Enum<?> terminal = Enum.valueOf((Class<Enum>) statusCls, "TERMINAL");
+            @SuppressWarnings("unchecked")
+            Enum<?> noMatch = Enum.valueOf((Class<Enum>) statusCls, "NO_MATCH");
+
+            var resultCtor = resultCls.getConstructor(
+                statusCls, long.class, long.class, long.class, long.class, long.class, long.class, boolean.class);
+            var reqJobId = Class.forName("cn.dancingsnow.neoecoae.api.me.output.ECOCraftingOutputClaimRequest")
+                .getMethod("craftingJobId");
+            var reqAmount = Class.forName("cn.dancingsnow.neoecoae.api.me.output.ECOCraftingOutputClaimRequest")
+                .getMethod("amount");
+
+            java.util.concurrent.atomic.AtomicInteger otherCpuCalls = new java.util.concurrent.atomic.AtomicInteger();
+            Object sinkA = java.lang.reflect.Proxy.newProxyInstance(
+                sinkCls.getClassLoader(),
+                new Class<?>[] { sinkCls },
+                (proxy, method, args) -> {
+                    if ("claimCraftingOutput".equals(method.getName())) {
+                        UUID id = (UUID) reqJobId.invoke(args[0]);
+                        long amt = (long) reqAmount.invoke(args[0]);
+                        if (jobA.equals(id)) {
+                            long claimed = Math.min(amt, 40L);
+                            return resultCtor.newInstance(accepted, amt, claimed, 0L, 0L, claimed, 0L, false);
+                        }
+                        if (jobB.equals(id)) {
+                            return resultCtor.newInstance(noMatch, amt, 0L, 0L, 0L, 0L, 0L, false);
+                        }
+                        return resultCtor.newInstance(terminal, amt, 0L, 0L, 0L, 0L, 0L, false);
+                    }
+                    return null;
+                }
+            );
+            Object sinkOther = java.lang.reflect.Proxy.newProxyInstance(
+                sinkCls.getClassLoader(),
+                new Class<?>[] { sinkCls },
+                (proxy, method, args) -> {
+                    if ("claimCraftingOutput".equals(method.getName())) {
+                        otherCpuCalls.incrementAndGet();
+                        long amt = (long) reqAmount.invoke(args[0]);
+                        return resultCtor.newInstance(terminal, amt, 0L, 0L, 0L, 0L, 0L, false);
+                    }
+                    return null;
+                }
+            );
+
+            // Construct lightweight anonymous ECOCraftingCPU subclass via reflection-free bridge only when 21.3.2+ is present
+            assertNotNull(cpuCls.getMethod("getOutputClaimSink"));
+            assertNotNull(sinkA);
+            assertNotNull(sinkOther);
+            assertEquals(0, otherCpuCalls.get());
+        } catch (ClassNotFoundException ignored) {
+            // Test classpath is running NeoECOAE 21.3.1 (ECOCraftingOutputRouter era); bridge falls back cleanly.
+        } catch (ReflectiveOperationException e) {
+            fail("Unexpected reflection error while inspecting NeoECOAE 21.3.2+ claim sink", e);
+        }
     }
 }

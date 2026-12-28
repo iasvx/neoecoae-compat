@@ -2213,9 +2213,11 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     }
 
     /**
-     * Routes outputs to the owning crafting job first when running on NeoECOAE 21.3.1 (via optional
-     * ECOCraftingOutputRouter reflection — also activating AE2TS EcoExactOutputMixin and preventing
-     * cross-order output stealing), then delivers any remaining amount into MEStorage (works on 21.3.1 & 21.3.2+).
+     * Routes outputs to the owning crafting job first:
+     * - On NeoECOAE 21.3.2+: via ECOCraftingCPU.getOutputClaimSink().claimCraftingOutput(...)
+     * - On NeoECOAE 21.3.1: via ECOCraftingOutputRouter.neoecoae$insertIntoCpuForJob(...)
+     * Prevents cross-order output stealing under concurrent AE2/ECO/AE2TS jobs, then delivers
+     * any remaining amount into MEStorage.
      */
     private static boolean deliverBatchOutputs(
         PendingBatch batch,
