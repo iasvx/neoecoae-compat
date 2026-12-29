@@ -70,4 +70,4 @@ Built JARs are emitted to `build/libs/neoecoae_compat-1.21.1-<version>.jar`.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Code is licensed under the [MIT License](LICENSE). Artwork attribution and third-party ownership notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
