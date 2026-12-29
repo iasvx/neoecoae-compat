@@ -70,4 +70,4 @@ Built JARs are emitted to `build/libs/neoecoae_compat-1.21.1-<version>.jar`.
 
 ## License
 
-Licensed under the [GNU General Public License v3.0 (GPLv3)](LICENSE), in alignment with upstream Neo ECO AE Extension.
+Code is licensed under the [GNU General Public License v3.0 (GPLv3)](LICENSE), in alignment with upstream Neo ECO AE Extension. Artwork attribution and third-party ownership notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
