@@ -16,16 +16,46 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
+import java.util.WeakHashMap;
 
 @Pseudo
 @Mixin(value = LargeWorkstationRecipeDisplay.class, remap = false)
 public abstract class LargeWorkstationRecipeDisplayMixin {
 
     @Unique
+    private static final WeakHashMap<LargeWorkstationRecipe, Object[]> NEOECOAE_COMPAT$CARDS_CACHE = new WeakHashMap<>();
+
+    @Unique
     private static boolean neoecoaeCompat$canUseJeiChemicals() {
         return MekanismWorkstationCompat.isAppMekLoaded()
             && ModList.get() != null
             && ModList.get().isLoaded("jei");
+    }
+
+    /**
+     * Short-circuit per-frame LargeWorkstationRecipeDisplay.cards(recipe, group) recomputation:
+     * LargeWorkingStationCategory.draw() invokes drawInfo() -> layout() -> cards() every single frame,
+     * rebuilding ItemStacks and variant tooltips on every frame. Caching by (recipe, group) identity
+     * automatically invalidates whenever LargeWorkstationRecipes rebuilds its catalog.
+     */
+    @Inject(
+        method = "cards(Lcn/dancingsnow/neoecoae/recipe/LargeWorkstationRecipe;Lcn/dancingsnow/neoecoae/recipe/LargeWorkstationRecipeGroup;)Ljava/util/List;",
+        at = @At("HEAD"),
+        cancellable = true
+    )
+    @SuppressWarnings("unchecked")
+    private static void neoecoaeCompat$returnCachedCards(
+        LargeWorkstationRecipe recipe,
+        @Nullable LargeWorkstationRecipeGroup group,
+        CallbackInfoReturnable<List<LargeWorkstationRecipeDisplay.DisplayCard>> cir
+    ) {
+        if (recipe == null) return;
+        synchronized (NEOECOAE_COMPAT$CARDS_CACHE) {
+            Object[] entry = NEOECOAE_COMPAT$CARDS_CACHE.get(recipe);
+            if (entry != null && entry[0] == group) {
+                cir.setReturnValue((List<LargeWorkstationRecipeDisplay.DisplayCard>) entry[1]);
+            }
+        }
     }
 
     @Inject(
@@ -43,6 +73,11 @@ public abstract class LargeWorkstationRecipeDisplayMixin {
             MekanismRecipeCardFilter.filterDisplayCards(cards);
         if (filtered != cards) {
             cir.setReturnValue(filtered);
+        }
+        if (recipe != null && filtered != null) {
+            synchronized (NEOECOAE_COMPAT$CARDS_CACHE) {
+                NEOECOAE_COMPAT$CARDS_CACHE.put(recipe, new Object[] { group, filtered });
+            }
         }
     }
 

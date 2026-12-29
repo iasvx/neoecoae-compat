@@ -22,6 +22,7 @@ import cn.dancingsnow.neoecoae.api.me.provider.ECOParallelCraftingProvider;
 import cn.dancingsnow.neoecoae.integration.ae2.AE2PatternIntrospection;
 import cn.dancingsnow.neoecoae.integration.extendedaeplus.ECOExtendedAEPlusBlocking;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationRecipes;
+import cn.lsnh.neoecocompat.compat.ae2pattern.PatternDiskBridge;
 import cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge;
 import cn.lsnh.neoecocompat.mixin.PatternProviderLogicInvoker;
 import net.minecraft.core.HolderLookup;
@@ -53,6 +54,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     private boolean dirty = true;
     private Object lastRecipes;
     private long lastReloadGeneration = -1L;
+    private long lastDiskRevision = -1L;
     @Nullable
     private TieredWorkstationControllerBlockEntity lastController;
     @Nullable
@@ -144,6 +146,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     @Override
     public void onChangeInventory(AppEngInternalInventory inv, int slot) {
         host.saveChanges();
+        host.onPatternSlotChanged(slot);
         disableSmartDoubling();
         dirty = true;
         ICraftingProvider.requestUpdate(host.getMainNode());
@@ -204,7 +207,9 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         }
         Object recipes = LargeWorkstationRecipes.getSupportedRecipes(host.getLevel());
         long reloadGen = AE2PatternIntrospection.reloadGeneration();
-        if (!dirty && lastController == controller && lastRecipes == recipes && lastReloadGeneration == reloadGen) {
+        long diskRev = host.diskRevision();
+        if (!dirty && lastController == controller && lastRecipes == recipes
+            && lastReloadGeneration == reloadGen && lastDiskRevision == diskRev) {
             return compatiblePatterns;
         }
         List<IPatternDetails> result = new ArrayList<>();
@@ -217,11 +222,17 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
                 result.add(details);
             }
         }
+        for (IPatternDetails details : host.decodeDiskPatterns()) {
+            if (details != null && controller.acceptPattern(details, null, false)) {
+                result.add(details);
+            }
+        }
         compatiblePatterns = List.copyOf(result);
         compatiblePatternSet = new HashSet<>(result);
         lastController = controller;
         lastRecipes = recipes;
         lastReloadGeneration = reloadGen;
+        lastDiskRevision = diskRev;
         dirty = false;
         return compatiblePatterns;
     }
@@ -476,7 +487,9 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
 
         @Override
         public boolean isItemValid(int slot, ItemStack stack) {
-            return canInsertPattern(slot) && getMenuPatternInventory().isItemValid(slot, stack);
+            return canInsertPattern(slot)
+                && (getMenuPatternInventory().isItemValid(slot, stack)
+                    || PatternDiskBridge.isAuxiliaryContainer(stack));
         }
 
         @Override

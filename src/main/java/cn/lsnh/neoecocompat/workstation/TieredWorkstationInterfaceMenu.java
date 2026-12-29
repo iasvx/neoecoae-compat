@@ -9,6 +9,7 @@ import appeng.menu.SlotSemantic;
 import appeng.menu.SlotSemantics;
 import appeng.menu.implementations.PatternProviderMenu;
 import appeng.menu.slot.RestrictedInputSlot;
+import cn.lsnh.neoecocompat.compat.ae2pattern.PatternDiskBridge;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
@@ -90,7 +91,8 @@ public class TieredWorkstationInterfaceMenu extends PatternProviderMenu {
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return provider.canInsertPattern(getSlotIndex()) && super.mayPlace(stack);
+            return provider.canInsertPattern(getSlotIndex())
+                && (super.mayPlace(stack) || PatternDiskBridge.isAuxiliaryContainer(stack));
         }
     }
 

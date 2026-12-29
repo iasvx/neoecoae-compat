@@ -1301,4 +1301,44 @@ class CompatUnitTests {
             fail("Unexpected reflection error while inspecting NeoECOAE 21.3.2+ claim sink", e);
         }
     }
+
+    @Test
+    void v230PatternDiskBridgeLogoCircuitAlignmentAndSagScaleDefaults() throws IOException {
+        // 1. Default SAG mill max scale tuned to 40 (exact LCM for 27/20 & 7/4 while keeping counts <= 64)
+        assertEquals(40, CompatConfig.enderioSagMillMaxScale());
+
+        // 2. PatternDiskBridge stays safely no-op when ae2_pattern_disk is absent
+        assertFalse(cn.lsnh.neoecocompat.compat.ae2pattern.PatternDiskBridge.isAuxiliaryContainer(ItemStack.EMPTY));
+        assertFalse(cn.lsnh.neoecocompat.compat.ae2pattern.PatternDiskBridge.isAuxiliaryContainer(new ItemStack(Items.IRON_INGOT)));
+
+        // 3. Mod logo.png is bundled at JAR root with exact 512x512 dimensions
+        try (var logoStream = CompatUnitTests.class.getResourceAsStream("/logo.png")) {
+            assertNotNull(logoStream, "Bundled /logo.png must exist for NeoForge mod list");
+            var img = javax.imageio.ImageIO.read(logoStream);
+            assertNotNull(img);
+            assertEquals(512, img.getWidth());
+            assertEquals(512, img.getHeight());
+        }
+
+        // 4. All three module_*_circuit.png overlays are 28x28 and keep the ECO card slot cutout [10..25, 5..20] transparent
+        for (String name : List.of(
+            "module_enderio_circuit.png",
+            "module_mekanism_basic_circuit.png",
+            "module_mekanism_circuit.png"
+        )) {
+            String path = "/assets/neoecoae_compat/textures/gui/" + name;
+            try (var stream = CompatUnitTests.class.getResourceAsStream(path)) {
+                assertNotNull(stream, "Missing circuit overlay: " + path);
+                var img = javax.imageio.ImageIO.read(stream);
+                assertEquals(28, img.getWidth(), name + " width");
+                assertEquals(28, img.getHeight(), name + " height");
+                for (int y = 5; y < 21; y++) {
+                    for (int x = 10; x < 26; x++) {
+                        int alpha = (img.getRGB(x, y) >>> 24) & 0xFF;
+                        assertEquals(0, alpha, name + " must leave ECO card slot pixel (" + x + "," + y + ") transparent");
+                    }
+                }
+            }
+        }
+    }
 }

@@ -4,7 +4,9 @@ import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
 import appeng.api.config.PowerMultiplier;
 import appeng.api.config.PowerUnit;
+import appeng.api.crafting.IPatternDetails;
 import appeng.api.implementations.blockentities.PatternContainerGroup;
+import appeng.api.inventories.InternalInventory;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGridMultiblock;
 import appeng.api.networking.IGridNode;
@@ -26,11 +28,13 @@ import cn.dancingsnow.neoecoae.api.workstation.ECOWorkstationModules;
 import cn.dancingsnow.neoecoae.integration.ae2.AE2PatternIntrospection;
 import cn.dancingsnow.neoecoae.recipe.LargeWorkstationModule;
 import cn.lsnh.neoecocompat.ModMenus;
+import cn.lsnh.neoecocompat.compat.ae2pattern.PatternDiskBridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Containers;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -64,6 +68,15 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
     private BlockPos controllerPos;
     private boolean syncedWhenNodeReady;
     private long lastReloadGeneration = -1L;
+    private long lastAdvertisedDiskRevision = -1L;
+    @Nullable
+    private PatternDiskBridge.TrackedDiskHolder diskHolder;
+    @Nullable
+    private PatternDiskBridge.DiskTerminalView diskTerminalView;
+    private long diskTerminalViewRevision = -1L;
+    @Nullable
+    private InternalInventory terminalPatternInventory;
+    private long terminalPatternInventoryRevision = -1L;
 
     public TieredWorkstationInterfaceBlockEntity(
         BlockEntityType<?> type,
@@ -113,10 +126,98 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
         if (level == null || level.isClientSide) return;
         provider.updateRedstoneState();
         long reloadGen = AE2PatternIntrospection.reloadGeneration();
-        if (lastReloadGeneration >= 0L && reloadGen != lastReloadGeneration) {
+        long diskRev = diskRevision();
+        boolean reloadChanged = lastReloadGeneration >= 0L && reloadGen != lastReloadGeneration;
+        boolean diskChanged = lastAdvertisedDiskRevision >= 0L && diskRev != lastAdvertisedDiskRevision;
+        if (reloadChanged || diskChanged) {
             provider.updatePatterns();
         }
         lastReloadGeneration = reloadGen;
+        lastAdvertisedDiskRevision = diskRev;
+    }
+
+    @Nullable
+    private PatternDiskBridge.TrackedDiskHolder diskHolder() {
+        PatternDiskBridge.TrackedDiskHolder current = diskHolder;
+        if (current == null && PatternDiskBridge.isAvailable()) {
+            current = PatternDiskBridge.track(
+                provider.getPatternInv(),
+                () -> getMainNode().getGrid(),
+                this::getLevel
+            );
+            diskHolder = current;
+        }
+        return current;
+    }
+
+    public long diskRevision() {
+        var holder = diskHolder();
+        return holder == null ? 0L : holder.revision();
+    }
+
+    public List<IPatternDetails> decodeDiskPatterns() {
+        var holder = diskHolder();
+        return holder == null ? List.of() : holder.decode(getLevel());
+    }
+
+    public boolean ownsAuxiliary(ItemStack stack) {
+        var holder = diskHolder();
+        return (holder != null && holder.ownsAuxiliary(stack))
+            || PatternDiskBridge.isAuxiliaryContainer(stack);
+    }
+
+    public void onPatternSlotChanged(int slot) {
+        var holder = diskHolder();
+        if (holder != null) {
+            holder.slotChanged(slot);
+        }
+        lastAdvertisedDiskRevision = diskRevision();
+    }
+
+    @Override
+    public InternalInventory getTerminalPatternInventory() {
+        PatternDiskBridge.DiskTerminalView view = diskTerminalView();
+        if (view == null) {
+            return PatternProviderLogicHost.super.getTerminalPatternInventory();
+        }
+        long rev = diskRevision();
+        if (terminalPatternInventory == null || terminalPatternInventoryRevision != rev) {
+            InternalInventory combined = view.withHostRows(provider.getPatternInv());
+            if (combined == null) {
+                return PatternProviderLogicHost.super.getTerminalPatternInventory();
+            }
+            terminalPatternInventory = combined;
+            terminalPatternInventoryRevision = rev;
+        }
+        return terminalPatternInventory;
+    }
+
+    @Nullable
+    private PatternDiskBridge.DiskTerminalView diskTerminalView() {
+        if (!(level instanceof ServerLevel) || !PatternDiskBridge.isAvailable()) {
+            return null;
+        }
+        long rev = diskRevision();
+        PatternDiskBridge.DiskTerminalView current = diskTerminalView;
+        if (current != null) {
+            if (diskTerminalViewRevision != rev) {
+                current.invalidate();
+                diskTerminalViewRevision = rev;
+            }
+            return current;
+        }
+        current = PatternDiskBridge.terminalView(
+            provider.getPatternInv(),
+            () -> getMainNode().getGrid(),
+            this,
+            this::saveChanges,
+            this::getLevel
+        );
+        if (current != null) {
+            diskTerminalView = current;
+            diskTerminalViewRevision = rev;
+        }
+        return current;
     }
 
     public void onNeighborRedstoneChanged() {
@@ -357,5 +458,9 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
     public void loadTag(CompoundTag data, HolderLookup.Provider registries) {
         super.loadTag(data, registries);
         provider.readFromNBT(data, registries);
+        var holder = diskHolder;
+        if (holder != null) {
+            holder.slotChanged(-1);
+        }
     }
 }

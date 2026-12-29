@@ -46,8 +46,11 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             return enableJeiChemicalMixins;
         }
         if (mixinClassName.endsWith("LargeWorkstationRecipeDisplayMixin")) {
-            return enableMekanismMixins
-                && classExists("cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay");
+            return classExists("cn.dancingsnow.neoecoae.integration.common.xei.recipe.LargeWorkstationRecipeDisplay");
+        }
+        if (mixinClassName.endsWith("WorkstationItemStackRendererMixin")) {
+            return classExists("cn.dancingsnow.neoecoae.integration.jei.WorkstationItemStackRenderer")
+                && classExists("cn.dancingsnow.neoecoae.grid.crafting.display.format.BigNumberFormatter");
         }
         if (mixinClassName.endsWith("LargeWorkstationRecipeSourcesMixin")
             || mixinClassName.endsWith("ECOWorkstationModulesMixin")) {

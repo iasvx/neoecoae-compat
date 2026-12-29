@@ -97,12 +97,12 @@ public final class CompatConfig {
             .defineEnum("sagMillBonusMode", SagMillBonusMode.BALANCED);
         ENDERIO_SAG_MILL_MAX_SCALE = builder
             .comment(
-                "Maximum input scaling multiplier when converting fractional SAG Mill outputs to integers (default: 100).",
-                "Prevents ultra-rare drops (e.g. 0.5% diamond from coal ore) from inflating minimum batch sizes to thousands of ores.",
+                "Maximum input scaling multiplier when converting fractional SAG Mill outputs to integers (default: 40).",
+                "Prevents ultra-rare drops (e.g. 0.5% diamond from coal ore) from inflating minimum batch sizes or slowing JEI transfer checks.",
                 "Set to 0 for unlimited exact LCM scaling."
             )
             .translation("neoecoae_compat.configuration.enderio.sagMillMaxScale")
-            .defineInRange("sagMillMaxScale", 100, 0, 10_000);
+            .defineInRange("sagMillMaxScale", 40, 0, 10_000);
         builder.pop();
 
         builder.translation("neoecoae_compat.configuration.mekanism").push("mekanism");
@@ -264,7 +264,7 @@ public final class CompatConfig {
         return SPEC.isLoaded() ? ENDERIO_SAG_MILL_BONUS_MODE.get() : SagMillBonusMode.BALANCED;
     }
     public static int enderioSagMillMaxScale() {
-        return SPEC.isLoaded() ? ENDERIO_SAG_MILL_MAX_SCALE.get() : 100;
+        return SPEC.isLoaded() ? ENDERIO_SAG_MILL_MAX_SCALE.get() : 40;
     }
 
     public static boolean mekanismIncludeCrushing() { return read(MEKANISM_INCLUDE_CRUSHING, true); }
