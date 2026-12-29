@@ -66,6 +66,9 @@ public final class CompatConfig {
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_MM_RECYCLING;
     public static final ModConfigSpec.BooleanValue MEKANISM_INCLUDE_MM_AMBIENT_GAS_COLLECTOR;
 
+    // Powah! (optional, auto-skipped when absent)
+    public static final ModConfigSpec.BooleanValue POWAH_INCLUDE_ENERGIZING;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
@@ -240,6 +243,13 @@ public final class CompatConfig {
             .define("includeMoreMachineAmbientGasCollector", true);
         builder.pop();
 
+        builder.translation("neoecoae_compat.configuration.powah").push("powah");
+        POWAH_INCLUDE_ENERGIZING = builder
+            .comment("Adapt Powah! Energizing Orb recipes (powah:energizing) when Powah is loaded.")
+            .translation("neoecoae_compat.configuration.powah.includeEnergizing")
+            .define("includeEnergizing", true);
+        builder.pop();
+
         SPEC = builder.build();
     }
 
@@ -300,4 +310,5 @@ public final class CompatConfig {
     public static boolean mekanismSunTransmutationBalanceMode() { return read(MEKANISM_SUN_TRANSMUTATION_BALANCE_MODE, true); }
     public static boolean mekanismIncludeMoreMachineRecycling() { return read(MEKANISM_INCLUDE_MM_RECYCLING, true); }
     public static boolean mekanismIncludeMoreMachineAmbientGasCollector() { return read(MEKANISM_INCLUDE_MM_AMBIENT_GAS_COLLECTOR, true); }
+    public static boolean powahIncludeEnergizing() { return read(POWAH_INCLUDE_ENERGIZING, true); }
 }

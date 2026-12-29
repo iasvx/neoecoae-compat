@@ -2,6 +2,7 @@ package cn.lsnh.neoecocompat;
 
 import cn.lsnh.neoecocompat.compat.enderio.EnderIOWorkstationCompat;
 import cn.lsnh.neoecocompat.compat.mekanism.MekanismWorkstationCompat;
+import cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat;
 import net.neoforged.fml.ModList;
 
 public final class CompatModules {
@@ -24,6 +25,10 @@ public final class CompatModules {
                 mekanismSunLoaded ? "enabled" : "disabled",
                 mekmmLoaded ? "enabled" : "disabled"
             );
+        }
+        if (modList.isLoaded("powah")) {
+            PowahWorkstationCompat.register();
+            NeoEcoCompat.LOGGER.info("Registered NeoECOAE Large Working Station compatibility for Powah! (Energizing Orb).");
         }
     }
 }

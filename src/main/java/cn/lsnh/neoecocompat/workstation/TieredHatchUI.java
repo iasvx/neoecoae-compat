@@ -333,7 +333,7 @@ public final class TieredHatchUI {
                 slot.slotStyle(s -> s.isPlayerSlot(true));
                 int x = 8 + col * 18;
                 int y = 86 + row * 18;
-                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16).paddingAll(0));
                 root.addChild(slot);
             }
         }
@@ -343,7 +343,7 @@ public final class TieredHatchUI {
             slot.slotStyle(s -> s.isPlayerSlot(true));
             int x = 8 + col * 18;
             int y = 144;
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16).paddingAll(0));
             root.addChild(slot);
         }
         return root;
@@ -355,7 +355,7 @@ public final class TieredHatchUI {
             public int getMaxStackSize(ItemStack stack) { return 1; }
         });
         slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
-        slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+        slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16).paddingAll(0));
         slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
             if (inv.getStackInSlot(0).isEmpty()) {
                 e.hoverTooltips = new HoverTooltips(

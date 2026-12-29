@@ -44,6 +44,7 @@ import mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.crafting.Ingredient;
 import java.util.UUID;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -1324,7 +1325,8 @@ class CompatUnitTests {
         for (String name : List.of(
             "module_enderio_circuit.png",
             "module_mekanism_basic_circuit.png",
-            "module_mekanism_circuit.png"
+            "module_mekanism_circuit.png",
+            "module_powah_circuit.png"
         )) {
             String path = "/assets/neoecoae_compat/textures/gui/" + name;
             try (var stream = CompatUnitTests.class.getResourceAsStream(path)) {
@@ -1339,6 +1341,75 @@ class CompatUnitTests {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    void powahEnergizingAdapterAndAssetsWorkCleanly() throws IOException {
+        cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.register();
+        var powahModule = ECOWorkstationModules.find(cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.MODULE_ID);
+        assertNotNull(powahModule);
+        assertTrue(ECOWorkstationModules.unlocks(
+            cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.MODULE_ID,
+            cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.ENERGIZING_TYPE
+        ));
+
+        // Energized steel style 2-input recipe (10,000 FE)
+        LargeWorkstationRecipe steel = cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.buildEnergizingRecipe(
+            NeoEcoCompat.id("test/powah_steel"),
+            List.of(Ingredient.of(Items.IRON_INGOT), Ingredient.of(Items.GOLD_INGOT)),
+            new ItemStack(Items.NETHERITE_INGOT, 2),
+            10_000L
+        );
+        assertEquals(cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.ENERGIZING_TYPE, steel.sourceType());
+        assertEquals(10_000L, steel.feEnergy());
+        assertEquals(0L, steel.energy());
+        assertEquals(2, steel.display().inputItems().size());
+
+        KeyCounter in10 = new KeyCounter();
+        in10.add(AEItemKey.of(Items.IRON_INGOT), 10L);
+        in10.add(AEItemKey.of(Items.GOLD_INGOT), 10L);
+        KeyCounter out10 = new KeyCounter();
+        out10.add(AEItemKey.of(Items.NETHERITE_INGOT), 20L);
+        assertEquals(10L, steel.matchingMultiplier(in10, out10));
+
+        // High-energy Nitro-style recipe with repeated ingredients (20,000,000 FE)
+        LargeWorkstationRecipe nitro = cn.lsnh.neoecocompat.compat.powah.PowahWorkstationCompat.buildEnergizingRecipe(
+            NeoEcoCompat.id("test/powah_nitro"),
+            List.of(
+                Ingredient.of(Items.NETHER_STAR),
+                Ingredient.of(Items.REDSTONE_BLOCK),
+                Ingredient.of(Items.REDSTONE_BLOCK),
+                Ingredient.of(Items.BLAZE_POWDER)
+            ),
+            new ItemStack(Items.DIAMOND, 16),
+            20_000_000L
+        );
+        assertEquals(20_000_000L, nitro.feEnergy());
+        assertEquals(4, nitro.display().inputItems().size());
+        KeyCounter nitroIn = new KeyCounter();
+        nitroIn.add(AEItemKey.of(Items.NETHER_STAR), 5L);
+        nitroIn.add(AEItemKey.of(Items.REDSTONE_BLOCK), 10L);
+        nitroIn.add(AEItemKey.of(Items.BLAZE_POWDER), 5L);
+        KeyCounter nitroOut = new KeyCounter();
+        nitroOut.add(AEItemKey.of(Items.DIAMOND), 80L);
+        assertEquals(5L, nitro.matchingMultiplier(nitroIn, nitroOut));
+
+        // Verify Powah textures & recipe JSON exist with valid dimensions
+        try (var s = CompatUnitTests.class.getResourceAsStream("/assets/neoecoae_compat/textures/item/workstation_module_powah.png")) {
+            assertNotNull(s);
+            var im = javax.imageio.ImageIO.read(s);
+            assertEquals(16, im.getWidth());
+            assertEquals(16, im.getHeight());
+        }
+        try (var s = CompatUnitTests.class.getResourceAsStream("/assets/neoecoae_compat/textures/block/workstation/colormap/powah.png")) {
+            assertNotNull(s);
+            var im = javax.imageio.ImageIO.read(s);
+            assertEquals(10, im.getWidth());
+            assertEquals(1, im.getHeight());
+        }
+        try (var s = CompatUnitTests.class.getResourceAsStream("/data/neoecoae_compat/recipe/integrated_working_station/workstation_module_powah.json")) {
+            assertNotNull(s, "Powah upgrade card recipe JSON must exist");
         }
     }
 }

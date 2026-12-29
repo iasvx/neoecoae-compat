@@ -2,6 +2,7 @@
   "item.neoecoae_compat.workstation_module_enderio": "Ender IO Integrated Working Station Upgrade Card",
   "item.neoecoae_compat.workstation_module_mekanism_basic": "Basic Mekanism Integrated Working Station Upgrade Card",
   "item.neoecoae_compat.workstation_module_mekanism": "Mekanism Integrated Working Station Upgrade Card",
+  "item.neoecoae_compat.workstation_module_powah": "Powah! Integrated Working Station Upgrade Card",
 
   "block.neoecoae_compat.compact_workstation_controller": "Compact Integrated Working Station",
   "block.neoecoae_compat.compact_workstation_casing": "Compact Workstation Casing",
@@ -22,6 +23,8 @@
   "gui.neoecoae_compat.workstation.module_short.mekanism_basic": "MEK-I",
   "gui.neoecoae_compat.workstation.module.mekanism": "Mekanism",
   "gui.neoecoae_compat.workstation.module_short.mekanism": "MEK",
+  "gui.neoecoae_compat.workstation.module.powah": "Powah!",
+  "gui.neoecoae_compat.workstation.module_short.powah": "PWH",
 
   "gui.neoecoae_compat.workstation.formed": "Formed",
   "gui.neoecoae_compat.workstation.unformed": "Unformed",
@@ -193,6 +196,9 @@
   "neoecoae_compat.configuration.mekanism.sunTransmutationBalanceMode": "Transmutator Balance Mode (1024x Input + 1x Transmutator -> 1024x Output)",
   "neoecoae_compat.configuration.mekanism.includeMoreMachineRecycling": "Enable More Machine Recycler Recipes (x10 / x100 Exact Scaling)",
   "neoecoae_compat.configuration.mekanism.includeMoreMachineAmbientGasCollector": "Enable Ambient Gas Collector Recipe (1x Machine -> 10 B Unstable Dimensional Gas)",
+  "neoecoae_compat.configuration.powah": "Powah! Compatibility",
+  "neoecoae_compat.configuration.powah.includeEnergizing": "Enable Energizing Orb Recipes (powah:energizing)",
+  "recipe_type.neoecoae.powah.energizing": "Powah! Energizing Orb",
   "gui.neoecoae_compat.multiblock.preview.compact_parallel_help": "Base parallelism 64, 0.5x energy, 1 upgrade card slot, 63-slot pattern bus.",
   "gui.neoecoae_compat.multiblock.preview.compact_max_parallel_help": "Overclocked ceiling: T4 512 / T6 8,192 / T9 65,536 (requires cooling/thermal conditions).",
   "gui.neoecoae_compat.multiblock.preview.compact_structure_help": "Compact 2x2x2 (8 blocks); optional ECO Smart Cooling Module fits at back upper-right (1,1,1).",

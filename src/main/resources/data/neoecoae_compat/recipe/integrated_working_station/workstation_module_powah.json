@@ -1,0 +1,20 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "powah"
+    }
+  ],
+  "type": "neoecoae:integrated_working_station",
+  "energy": 16384000,
+  "inputItems": [
+    { "item": "powah:energizing_orb", "count": 4 },
+    { "item": "powah:energizing_rod_nitro", "count": 4 },
+    { "item": "powah:dielectric_casing", "count": 128 },
+    { "item": "powah:crystal_nitro", "count": 64 }
+  ],
+  "itemOutput": {
+    "id": "neoecoae_compat:workstation_module_powah",
+    "count": 1
+  }
+}

@@ -2,6 +2,7 @@
   "item.neoecoae_compat.workstation_module_enderio": "末影接口集成工作站升级卡",
   "item.neoecoae_compat.workstation_module_mekanism_basic": "基础通用机械集成工作站升级卡",
   "item.neoecoae_compat.workstation_module_mekanism": "通用机械集成工作站升级卡",
+  "item.neoecoae_compat.workstation_module_powah": "Powah! 集成工作站升级卡",
 
   "block.neoecoae_compat.compact_workstation_controller": "小型集成工作站",
   "block.neoecoae_compat.compact_workstation_casing": "小型集成工作站外壳",
@@ -22,6 +23,8 @@
   "gui.neoecoae_compat.workstation.module_short.mekanism_basic": "MEK-I",
   "gui.neoecoae_compat.workstation.module.mekanism": "通用机械",
   "gui.neoecoae_compat.workstation.module_short.mekanism": "MEK",
+  "gui.neoecoae_compat.workstation.module.powah": "Powah!",
+  "gui.neoecoae_compat.workstation.module_short.powah": "PWH",
 
   "gui.neoecoae_compat.workstation.formed": "已成型",
   "gui.neoecoae_compat.workstation.unformed": "未成型",
@@ -193,6 +196,9 @@
   "neoecoae_compat.configuration.mekanism.sunTransmutationBalanceMode": "嬗变机平衡模式（1024 输入 + 消耗 1 嬗变机 → 1024 输出）",
   "neoecoae_compat.configuration.mekanism.includeMoreMachineRecycling": "启用 More Machine 回收机配方（×10 / ×100 整数化）",
   "neoecoae_compat.configuration.mekanism.includeMoreMachineAmbientGasCollector": "启用 More Machine 环境气体收集器配方（消耗 1 机器 → 10 B 不稳定维度气体）",
+  "neoecoae_compat.configuration.powah": "Powah! 联动",
+  "neoecoae_compat.configuration.powah.includeEnergizing": "启用充能球配方（powah:energizing）",
+  "recipe_type.neoecoae.powah.energizing": "Powah! 充能球",
   "gui.neoecoae_compat.multiblock.preview.compact_parallel_help": "基础并行 64，能耗 0.5×，1 个升级卡槽，样板总线容量 63 格。",
   "gui.neoecoae_compat.multiblock.preview.compact_max_parallel_help": "超频并行上限：T4 512 / T6 8,192 / T9 65,536（需满足冷却或温度条件）。",
   "gui.neoecoae_compat.multiblock.preview.compact_structure_help": "紧凑 2×2×2（8 格）结构；背面右上角 (1,1,1) 可替换安装 ECO 智能温控模块。",

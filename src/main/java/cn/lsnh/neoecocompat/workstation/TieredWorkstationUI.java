@@ -278,7 +278,7 @@ public final class TieredWorkstationUI {
                     }
                 });
                 slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
-                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(-10000).top(-10000).width(16).height(16));
+                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(-10000).top(-10000).width(16).height(16).paddingAll(0));
                 slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
                     int visible = Math.max(1, liveState[0].getInt("moduleSlots"));
                     int backingIdx = moduleRowOffset[0] * MEGA_MODULE_COLS + viewIdx;
@@ -302,7 +302,7 @@ public final class TieredWorkstationUI {
                 public int getMaxStackSize(ItemStack stack) { return 1; }
             });
             slot.style(s -> s.backgroundTexture(IGuiTexture.EMPTY));
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(81).top(101).width(16).height(16));
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(81).top(101).width(16).height(16).paddingAll(0));
             slot.addEventListener(UIEvents.HOVER_TOOLTIPS, e -> {
                 if (modInv.getStackInSlot(0).isEmpty()) {
                     e.hoverTooltips = new HoverTooltips(
@@ -539,7 +539,7 @@ public final class TieredWorkstationUI {
                 slot.slotStyle(s -> s.isPlayerSlot(true));
                 int x = 8 + col * 18;
                 int y = 132 + yOff + row * 18;
-                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+                slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16).paddingAll(0));
                 root.addChild(slot);
             }
         }
@@ -549,7 +549,7 @@ public final class TieredWorkstationUI {
             slot.slotStyle(s -> s.isPlayerSlot(true));
             int x = 8 + col * 18;
             int y = 190 + yOff;
-            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16));
+            slot.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).left(x).top(y).width(16).height(16).paddingAll(0));
             root.addChild(slot);
         }
 
