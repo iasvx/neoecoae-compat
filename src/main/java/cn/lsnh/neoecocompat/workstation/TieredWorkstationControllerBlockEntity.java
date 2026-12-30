@@ -881,26 +881,6 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         retainJobForRecovery(level, craftingJobId);
         pendingBatches.addLast(batch);
 
-        // Same-tick immediate execution fast-path when workstation is idle & healthy (cuts self-loop chain latency in half)
-        if (immediateDispatchDepth < MAX_IMMEDIATE_DISPATCH_DEPTH
-            && !awaitingModule
-            && pendingBatches.size() == 1
-            && getMainNode().isActive()
-            && (!isTemperatureEnabled() || !overheated)) {
-            IGrid activeGrid = getMainNode().getGrid();
-            if (activeGrid != null) {
-                immediateDispatchDepth++;
-                try {
-                    tickBatches(activeGrid);
-                } finally {
-                    immediateDispatchDepth--;
-                }
-                if (pendingBatches.isEmpty()) {
-                    return true;
-                }
-            }
-        }
-
         setChanged();
         wakeGrid();
         return true;
@@ -1117,9 +1097,6 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             markForUpdate();
         }
     }
-
-    private static final int MAX_IMMEDIATE_DISPATCH_DEPTH = 16;
-    private int immediateDispatchDepth;
 
     private static boolean hasCreativeEnergy(@Nullable IGrid grid) {
         if (grid == null || !grid.getEnergyService().isNetworkPowered()) {

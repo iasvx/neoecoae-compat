@@ -1408,7 +1408,7 @@ class CompatUnitTests {
             assertEquals(10, im.getWidth());
             assertEquals(1, im.getHeight());
         }
-        try (var s = CompatUnitTests.class.getResourceAsStream("/data/neoecoae_compat/recipe/integrated_working_station/workstation_module_powah.json")) {
+        try (var s = CompatUnitTests.class.getResourceAsStream("/data/neoecoae_compat/recipe/large_integrated_working_station/workstation_module_powah.json")) {
             assertNotNull(s, "Powah upgrade card recipe JSON must exist");
         }
     }

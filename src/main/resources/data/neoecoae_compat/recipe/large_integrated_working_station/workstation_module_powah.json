@@ -5,9 +5,13 @@
       "modid": "powah"
     }
   ],
-  "type": "neoecoae:integrated_working_station",
-  "energy": 16384000,
+  "type": "neoecoae:large_integrated_working_station",
   "inputItems": [
+    { "item": "neoecoae:integrated_working_station_module_empty", "count": 1 },
+    { "item": "neoecoae:superconducting_processor", "count": 16 },
+    { "item": "neoecoae:energized_superconductive_ingot", "count": 64 },
+    { "item": "neoecoae:crystal_matrix", "count": 16 },
+    { "item": "ae2:singularity", "count": 16 },
     { "item": "powah:energizing_orb", "count": 4 },
     { "item": "powah:energizing_rod_nitro", "count": 4 },
     { "item": "powah:dielectric_casing", "count": 128 },
@@ -16,5 +20,6 @@
   "itemOutput": {
     "id": "neoecoae_compat:workstation_module_powah",
     "count": 1
-  }
+  },
+  "energy": 16384000
 }
