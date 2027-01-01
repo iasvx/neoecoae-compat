@@ -129,8 +129,10 @@ public class TieredWorkstationInterfaceBlockEntity extends AENetworkedBlockEntit
         long diskRev = diskRevision();
         boolean reloadChanged = lastReloadGeneration >= 0L && reloadGen != lastReloadGeneration;
         boolean diskChanged = lastAdvertisedDiskRevision >= 0L && diskRev != lastAdvertisedDiskRevision;
-        if (reloadChanged || diskChanged) {
+        if (reloadChanged) {
             provider.updatePatterns();
+        } else if (diskChanged) {
+            provider.onDiskChanged();
         }
         lastReloadGeneration = reloadGen;
         lastAdvertisedDiskRevision = diskRev;

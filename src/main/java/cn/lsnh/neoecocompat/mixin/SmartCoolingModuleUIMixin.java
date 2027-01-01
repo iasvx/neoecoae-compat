@@ -56,6 +56,7 @@ public abstract class SmartCoolingModuleUIMixin {
         tag.putByte("phase", neoecoaeCompat$phaseOrdinal(host, controller));
         tag.putDouble("target", host.getTargetTemperature());
         tag.putDouble("temperature", controller.getCompatTemperatureKelvin());
+        tag.putDouble("temperatureSpan", LargeWorkstationThermal.temperatureSpan());
         tag.putInt("coolant", controller.getCompatCoolantPerTick());
         tag.putDouble("power", controller.getCompatSmartCoolingPower());
         cir.setReturnValue(tag);

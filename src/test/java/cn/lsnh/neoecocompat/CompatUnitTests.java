@@ -1412,4 +1412,68 @@ class CompatUnitTests {
             assertNotNull(s, "Powah upgrade card recipe JSON must exist");
         }
     }
+
+    @Test
+    void multipliedPatternProgressCustomCoolantInterpolationByproductRemainderAndUlpToleranceWork() {
+        // 1. Multiplied pattern progress: regular case (x10 pattern on 64 parallel -> max 6 patterns/tick = 60 base crafts)
+        var regStep = TieredWorkstationControllerBlockEntity.computeMultiplierProgressStep(20L, 10L, 0L, 64);
+        assertEquals(60L, regStep.baseWorkStep());
+        assertEquals(6L, regStep.completedPatterns());
+        assertEquals(0L, regStep.nextBaseWorkProgress());
+
+        // Oversized multiplied pattern: Compact 64 parallel handling a x1000 pattern -> 15 ticks of 64 + 1 tick of 40 = 1000
+        long progress = 0L;
+        long totalBaseWork = 0L;
+        long completed = 0L;
+        int ticks = 0;
+        while (completed < 1L) {
+            var step = TieredWorkstationControllerBlockEntity.computeMultiplierProgressStep(1L, 1000L, progress, 64);
+            assertTrue(step.baseWorkStep() > 0L && step.baseWorkStep() <= 64L);
+            totalBaseWork += step.baseWorkStep();
+            completed += step.completedPatterns();
+            progress = step.nextBaseWorkProgress();
+            ticks++;
+            assertTrue(ticks <= 20);
+        }
+        assertEquals(16, ticks);
+        assertEquals(1000L, totalBaseWork);
+        assertEquals(1L, completed);
+        assertEquals(0L, progress);
+
+        // 2. Arbitrary coolant tier interpolation & explicit workstationParallelism mapping
+        assertEquals(64, WorkstationTier.COMPACT.parallelismForCoolingTier(0));
+        assertEquals(288, WorkstationTier.COMPACT.parallelismForCoolingTier(1));
+        assertEquals(512, WorkstationTier.COMPACT.parallelismForCoolingTier(2));
+        assertEquals(4_352, WorkstationTier.COMPACT.parallelismForCoolingTier(4));
+        assertEquals(8_192, WorkstationTier.COMPACT.parallelismForCoolingTier(6));
+        assertEquals(65_536, WorkstationTier.COMPACT.parallelismForCoolingTier(9));
+        assertEquals(65_536, WorkstationTier.COMPACT.parallelismForCoolingTier(12));
+        assertEquals(0.2D, WorkstationTier.defaultCoolingRatePerSecond(4), 1e-9);
+        assertEquals(0.4D, WorkstationTier.defaultCoolingRatePerSecond(7), 1e-9);
+        assertEquals(512, WorkstationTier.COMPACT.parallelismForCoolant(true, true, 0, 16_384));
+        assertEquals(8_192, WorkstationTier.COMPACT.parallelismForCoolant(true, true, 0, 65_536));
+        assertEquals(65_536, WorkstationTier.COMPACT.parallelismForCoolant(true, true, 0, 262_144));
+        assertEquals(Integer.MAX_VALUE, WorkstationTier.MEGA.parallelismForCoolant(true, true, 0, 262_144));
+
+        // 3. Byproduct fractional remainder accumulation eliminates 1 mB/t smart-cooling inflation
+        // Recipe: 100 mB coolant -> 1 mB byproduct; consuming 1 mB/t for 100 ticks must yield exactly 1 mB total (not 100 mB!)
+        long rem = 0L;
+        int totalProduced = 0;
+        for (int t = 0; t < 100; t++) {
+            var bp = TieredWorkstationControllerBlockEntity.computeByproductStep(1, 100, 1, rem);
+            totalProduced += bp.producedMb();
+            rem = bp.nextRemainder();
+        }
+        assertEquals(1, totalProduced);
+        assertEquals(0L, rem);
+
+        // 4. Adaptive ULP energy tolerance & large-number grid reserve draw (> 9e15 AE)
+        assertEquals(0.01D, TieredWorkstationControllerBlockEntity.energyTolerance(java.math.BigDecimal.valueOf(1_000L)).doubleValue(), 1e-9);
+        double hugeAe = 1.0e17D;
+        double hugeTol = TieredWorkstationControllerBlockEntity.energyTolerance(java.math.BigDecimal.valueOf(hugeAe)).doubleValue();
+        assertTrue(hugeTol >= Math.ulp(hugeAe) * 4.0D && hugeTol > 1.0D, "Huge AE tolerance must scale with ulp");
+        assertEquals(hugeAe, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(hugeAe, hugeAe + 1_000.0D, 1_000.0D), 0.0D);
+        double ultraHugeAe = 1.0e20D;
+        assertEquals(ultraHugeAe, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(ultraHugeAe, ultraHugeAe, 1_000.0D), 0.0D);
+    }
 }

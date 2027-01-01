@@ -49,6 +49,7 @@ import cn.lsnh.neoecocompat.compat.ae2ts.Ae2tsCompatBridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -57,6 +58,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -73,6 +76,9 @@ import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
@@ -82,7 +88,10 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -95,16 +104,39 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     implements IGridTickable, IGridMultiblock, ICompatWorkstationController {
 
     private static final int MAX_PENDING_BATCHES = 512;
+    private static final int MAX_PENDING_OUTPUT_STACKS = 4096;
     private static final int COOLANT_PER_TICK = LargeWorkstationThermal.COOLANT_PER_TICK;
     private static final int SMART_COOLANT_PER_TICK =
         COOLANT_PER_TICK * ECOLargeIntegratedWorkingStationBlockEntity.SMART_COOLING_COOLANT_MULTIPLIER;
     private static final int SMART_COOLING_AE_PER_TICK =
         ECOLargeIntegratedWorkingStationBlockEntity.SMART_COOLING_AE_PER_TICK;
     private static final ResourceLocation REGULAR_MODULE = DynamicModuleInventory.REGULAR_MODULE;
+    private static final TagKey<Fluid> RECOVERY_COOLANTS_TAG = FluidTags.create(
+        ResourceLocation.fromNamespaceAndPath("neoecoae", "workstation_recovery_coolants")
+    );
+
+    @Nullable private static final MethodHandle COOLING_RATE_HANDLE;
+    @Nullable private static final MethodHandle WORKSTATION_PARALLELISM_HANDLE;
+
+    static {
+        MethodHandle rate = null;
+        MethodHandle parallel = null;
+        try {
+            var lookup = MethodHandles.publicLookup();
+            rate = lookup.findVirtual(CoolingRecipe.class, "workstationCoolingRate", MethodType.methodType(double.class));
+        } catch (Throwable ignored) {}
+        try {
+            var lookup = MethodHandles.publicLookup();
+            parallel = lookup.findVirtual(CoolingRecipe.class, "workstationParallelism", MethodType.methodType(int.class));
+        } catch (Throwable ignored) {}
+        COOLING_RATE_HANDLE = rate;
+        WORKSTATION_PARALLELISM_HANDLE = parallel;
+    }
 
     private final WorkstationTier tier;
     private final DynamicModuleInventory moduleInventory;
     private final Deque<PendingBatch> pendingBatches = new ArrayDeque<>();
+    private final Map<ResourceLocation, Long> coolantByproductRemainders = new LinkedHashMap<>();
     private boolean hadDroppedBatchesOnLoad;
 
     // Multiblock topology state
@@ -120,7 +152,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     // Coolant recipe cache & network sync throttle
     @Nullable private RecipeManager cachedCoolantRecipeManager;
     @Nullable private Fluid cachedCoolantFluid;
-    @Nullable private CoolingRecipe cachedCoolantRecipe;
+    @Nullable private RecipeHolder<CoolingRecipe> cachedCoolantRecipeHolder;
     private long lastCoolantSyncTick = -1L;
 
     // Settings & thermal state
@@ -131,6 +163,9 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     private double temperature = LargeWorkstationThermal.MIN_TEMPERATURE;
     private boolean overheated;
     private int recoveryTicks;
+    private int parallelPenaltyStep;
+    private LargeWorkstationThermalDifficulty lastDifficulty = LargeWorkstationThermal.difficulty();
+    private boolean lastIgnoreUpgradeCards = NEConfig.largeWorkstationIgnoreUpgradeCards;
     private long pendingProcessingCrafts;
     private double speedCredit;
     private int smartCoolingCoolantDemand;
@@ -209,7 +244,9 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         return level != null && level.isClientSide ? clientOnline : (formed && getMainNode().isActive());
     }
     public boolean isFePreferred() { return fePreferred; }
-    public boolean isOverheated() { return overheated; }
+    public boolean isOverheated() {
+        return isTemperatureEnabled() && (overheated || temperature >= LargeWorkstationThermal.overheatTemperature());
+    }
     public double getTemperatureKelvin() { return temperature; }
     public double getClientVisualTemperature() { return clientVisualTemperature; }
     public void setClientVisualTemperature(double kelvin) { this.clientVisualTemperature = kelvin; }
@@ -637,6 +674,30 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         for (ItemStack stack : moduleInventory.drainAll()) {
             Containers.dropItemStack(level, worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5, stack);
         }
+        if (!pendingBatches.isEmpty()) {
+            IGrid grid = getMainNode().getGrid();
+            MEStorage storage = grid != null ? grid.getStorageService().getInventory() : null;
+            IActionSource source = IActionSource.ofMachine(this);
+            Set<UUID> finishedJobs = new LinkedHashSet<>();
+            for (PendingBatch batch : pendingBatches) {
+                if (storage != null) {
+                    if (!batch.processed && !isCounterEmpty(batch.ownedInputs)) {
+                        returnCounterToStorage(batch.ownedInputs, storage, source);
+                    }
+                    if (!isCounterEmpty(batch.pendingOutputs)) {
+                        deliverCounterToStorage(batch.pendingOutputs, storage, source);
+                    }
+                }
+                if (batch.craftingJobId != null) {
+                    finishedJobs.add(batch.craftingJobId);
+                }
+            }
+            pendingBatches.clear();
+            for (UUID jobId : finishedJobs) {
+                finishJobLifecycle(level, jobId);
+            }
+            setChanged();
+        }
     }
 
     // ---- Multi-card upgrade module matching ----
@@ -708,24 +769,43 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
 
     public int getMaxBatchParallelism() {
         if (!formed) return 0;
-        if (isTemperatureEnabled() && overheated) return 0;
-        int base = tier.parallelismForCoolingTier(getCurrentCoolingTier());
-        if (isTemperatureEnabled() && NEConfig.largeWorkstationThermalDifficulty == LargeWorkstationThermalDifficulty.MEDIUM) {
-            double curve = LargeWorkstationThermal.parallelCurve(temperature);
-            if (curve < 1.0D) {
-                return Math.max(1, (int) Math.floor(base * curve));
+        if (isOverheated()) return 0;
+        if (isTemperatureEnabled()) {
+            int base = tier.parallelismForCoolingTier(getCurrentCoolingTier());
+            if (LargeWorkstationThermal.mediumRules()) {
+                double mult = LargeWorkstationThermal.parallelMultiplier(parallelPenaltyStep);
+                if (mult < 1.0D) {
+                    return Math.max(1, (int) Math.floor(base * mult));
+                }
+            }
+            return base;
+        }
+        CoolingRecipe cooling = findCoolantRecipe();
+        int maxOverclock = cooling == null ? 0 : cooling.maxOverclock();
+        int explicit = resolveExplicitWorkstationParallelism(cooling);
+        return tier.parallelismForCoolant(overclocked, isActiveCooling(), maxOverclock, explicit);
+    }
+
+    public int getPendingOutputStackCount() {
+        int count = 0;
+        for (PendingBatch batch : pendingBatches) {
+            for (var entry : batch.pendingOutputs) {
+                if (entry.getLongValue() > 0L) {
+                    count++;
+                }
             }
         }
-        return base;
+        return count;
     }
 
     // ---- Pattern Acceptance & Batch Queue ----
 
     public boolean canAcceptPattern() {
         return formed
-            && (!isTemperatureEnabled() || !overheated)
+            && !isOverheated()
             && getMainNode().isActive()
-            && pendingBatches.size() < MAX_PENDING_BATCHES;
+            && pendingBatches.size() < MAX_PENDING_BATCHES
+            && getPendingOutputStackCount() < MAX_PENDING_OUTPUT_STACKS;
     }
 
     public boolean containsPendingPatternInput(Set<AEKey> normalizedKeys) {
@@ -894,6 +974,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     ) {
         LargeWorkstationRecipe recipe = match.recipe();
         batch.recipeId = recipe.id();
+        batch.patternMultiplier = Math.max(1L, match.multiplier());
         batch.awaitingModule = false;
         batch.missingExtraInputs.clear();
         batch.missingExtraInputs.addAll(missingExtras);
@@ -917,7 +998,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         }
         PendingBatch head = pendingBatches.peekFirst();
         if (head != null) {
-            return (head.awaitingModule || head.returningInputs) ? 0L : Math.min(head.remainingCrafts(), (long) cap);
+            return (head.awaitingModule || head.returningInputs) ? 0L : Math.min(head.remainingBaseWork(), (long) cap);
         }
         return 0L;
     }
@@ -925,7 +1006,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     public long getQueuedParallelCrafts() {
         long total = 0L;
         for (PendingBatch batch : pendingBatches) {
-            long rem = batch.remainingCrafts();
+            long rem = batch.remainingBaseWork();
             if (total > Long.MAX_VALUE - rem) {
                 return Long.MAX_VALUE;
             }
@@ -986,9 +1067,11 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (!batch.id.equals(batchId) || batch.processed) continue;
             batch.returningInputs = true;
             batch.paidAeProgress = BigDecimal.ZERO;
+            batch.baseWorkProgress = 0L;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
                 notifyPatternAborted(batch.sourceInterfacePos, batch.unlockStack);
                 it.remove();
+                finishJobIfNoRemainingBatches(batch.craftingJobId);
             }
             setChanged();
             markForUpdate();
@@ -1007,9 +1090,11 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (batch.processed) continue;
             batch.returningInputs = true;
             batch.paidAeProgress = BigDecimal.ZERO;
+            batch.baseWorkProgress = 0L;
             if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
                 notifyPatternAborted(batch.sourceInterfacePos, batch.unlockStack);
                 it.remove();
+                finishJobIfNoRemainingBatches(batch.craftingJobId);
             }
         }
         setChanged();
@@ -1199,16 +1284,22 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         boolean creativePowerFree = !fePreferred && hasCreativeEnergy(grid);
         List<PendingBatch> batchesPendingDelivery = null;
 
+        int pendingOutputStacks = getPendingOutputStackCount();
+
         Iterator<PendingBatch> it = pendingBatches.iterator();
         while (budget > 0 && it.hasNext()) {
             PendingBatch batch = it.next();
 
             // 1. Always flush any already-produced outputs first (even if globally overheated)
             if (!isCounterEmpty(batch.pendingOutputs)) {
+                int beforeStacks = countCounterStacks(batch.pendingOutputs);
                 boolean delivered = deliverBatchOutputs(batch, grid, storage, source);
+                int afterStacks = countCounterStacks(batch.pendingOutputs);
+                pendingOutputStacks = Math.max(0, pendingOutputStacks - (beforeStacks - afterStacks));
                 if (batch.processed && delivered) {
                     it.remove();
                     notifyPatternResult(batch.sourceInterfacePos, batch.unlockStack);
+                    finishJobIfNoRemainingBatches(batch.craftingJobId);
                     dirtyThisTick = true;
                     continue;
                 }
@@ -1220,6 +1311,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             } else if (batch.processed) {
                 it.remove();
                 notifyPatternResult(batch.sourceInterfacePos, batch.unlockStack);
+                finishJobIfNoRemainingBatches(batch.craftingJobId);
                 dirtyThisTick = true;
                 continue;
             }
@@ -1228,12 +1320,14 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (!batch.returningInputs && batch.craftingJobId != null && isJobTerminated(level, batch.craftingJobId)) {
                 batch.returningInputs = true;
                 batch.paidAeProgress = BigDecimal.ZERO;
+                batch.baseWorkProgress = 0L;
                 dirtyThisTick = true;
             }
             if (batch.returningInputs) {
                 if (returnCounterToStorage(batch.ownedInputs, storage, source)) {
                     notifyPatternAborted(batch.sourceInterfacePos, batch.unlockStack);
                     it.remove();
+                    finishJobIfNoRemainingBatches(batch.craftingJobId);
                     dirtyThisTick = true;
                 } else if (firstPauseReason == 0) {
                     firstPauseReason = 5;
@@ -1245,11 +1339,18 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 continue;
             }
 
+            // Output backpressure guard: pause new production when pending outputs saturate NBT budget
+            if (pendingOutputStacks >= MAX_PENDING_OUTPUT_STACKS) {
+                if (firstPauseReason == 0) firstPauseReason = 5;
+                continue;
+            }
+
             // 3. If awaiting upgrade card, check if a matching card was inserted
             long remaining = batch.remainingCrafts();
             if (remaining <= 0L) {
                 batch.ownedInputs.clear();
                 batch.scheduledOutputs.clear();
+                batch.baseWorkProgress = 0L;
                 batch.processed = true;
                 dirtyThisTick = true;
                 continue;
@@ -1273,14 +1374,14 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             }
 
             // 4. Global overheat check
-            if (isTemperatureEnabled() && overheated) {
+            if (isOverheated()) {
                 if (firstPauseReason == 0) firstPauseReason = 4;
                 globalThermalBlocked = true;
                 continue;
             }
 
             // 5. Medium-difficulty overheat slowdown credit
-            if (isTemperatureEnabled() && NEConfig.largeWorkstationThermalDifficulty == LargeWorkstationThermalDifficulty.MEDIUM) {
+            if (isTemperatureEnabled() && LargeWorkstationThermal.mediumRules()) {
                 double speed = LargeWorkstationThermal.speedMultiplier(temperature);
                 if (speed < 1.0D) {
                     speedCredit += speed;
@@ -1293,7 +1394,9 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             }
 
             // 6. In coolant-only mode (NONE), verify & pay coolant for overclocked batches
-            boolean needsLegacyCoolant = !isTemperatureEnabled() && overclocked && batch.craftCount > tier.baseParallelism();
+            long mult = Math.max(1L, batch.patternMultiplier);
+            long batchBaseWork = safeMultiply(batch.craftCount, mult);
+            boolean needsLegacyCoolant = !isTemperatureEnabled() && overclocked && batchBaseWork > tier.baseParallelism();
             if (needsLegacyCoolant && !legacyCoolantPaidThisTick) {
                 if (!payLegacyCoolantTick(grid)) {
                     if (firstPauseReason == 0) firstPauseReason = 4;
@@ -1303,21 +1406,153 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 legacyCoolantPaidThisTick = true;
             }
 
-            // 7. Determine affordable craft portion (skipped completely when AE-preferred on a Creative Energy Cell network)
+            int maxParallel = getMaxBatchParallelism();
+            if (maxParallel <= 0) {
+                if (firstPauseReason == 0) firstPauseReason = 4;
+                globalThermalBlocked = true;
+                continue;
+            }
+
+            // 7. Determine affordable craft portion (handles both regular and oversized multiplied patterns!)
             boolean hasMissingExtras = !isCounterEmpty(batch.missingExtraInputs);
-            long portion;
+            double totalMultiplier = getEffectiveEnergyMultiplier();
+            BigDecimal fePerAe = creativePowerFree ? null : fePerAeRatio();
             BigDecimal unitAeBudget = BigDecimal.ZERO;
-            BigDecimal fePerAe = null;
-            if (creativePowerFree) {
-                portion = remaining;
-            } else {
-                double totalMultiplier = getEffectiveEnergyMultiplier();
-                fePerAe = fePerAeRatio();
+            if (!creativePowerFree) {
                 BigDecimal aeUnit = batch.aePerCraft.multiply(BigDecimal.valueOf(totalMultiplier));
                 BigDecimal feUnit = batch.fePerCraft.multiply(BigDecimal.valueOf(totalMultiplier));
                 unitAeBudget = aeUnit.add(feUnit.divide(fePerAe, MathContext.DECIMAL128));
+            }
 
-                portion = maxAffordableCrafts(grid, storage, source, unitAeBudget, batch.paidAeProgress, remaining, fePerAe);
+            if (mult > maxParallel) {
+                // Oversized multiplied pattern (e.g. Compact 64 parallel handling a x1000 pattern):
+                // advance up to maxParallel base crafts per tick, charging proportional power & heat,
+                // and settle 1 pattern copy once baseWorkProgress reaches patternMultiplier.
+                MultiplierProgressStep planned = computeMultiplierProgressStep(
+                    remaining, mult, batch.baseWorkProgress, maxParallel
+                );
+                long step = planned.baseWorkStep();
+                if (step <= 0L) continue;
+
+                boolean completesOnePattern = planned.completedPatterns() > 0L;
+                BigDecimal netAeToDraw = BigDecimal.ZERO;
+
+                if (!creativePowerFree && unitAeBudget.signum() > 0) {
+                    BigDecimal unitBaseAe = unitAeBudget.divide(BigDecimal.valueOf(mult), MathContext.DECIMAL128);
+                    long targetProgress = batch.baseWorkProgress + step;
+                    BigDecimal targetPaid = targetProgress >= mult
+                        ? unitAeBudget
+                        : unitBaseAe.multiply(BigDecimal.valueOf(targetProgress));
+                    BigDecimal neededAe = targetPaid.subtract(batch.paidAeProgress).max(BigDecimal.ZERO);
+                    IEnergyService energyService = grid.getEnergyService();
+                    if (neededAe.signum() > 0 && !simulateEnergy(energyService, storage, source, neededAe, fePerAe)) {
+                        // Scale step down to what is currently affordable
+                        BigDecimal availableAe = estimateAvailableAe(energyService, storage, source, fePerAe);
+                        BigDecimal totalPaidIfDrawn = batch.paidAeProgress.add(availableAe);
+                        long affordableTarget = totalPaidIfDrawn.divideToIntegralValue(unitBaseAe).longValue();
+                        long affordableStep = Math.min(step, Math.max(0L, affordableTarget - batch.baseWorkProgress));
+                        while (affordableStep > 0L) {
+                            long candTarget = batch.baseWorkProgress + affordableStep;
+                            BigDecimal candPaid = candTarget >= mult
+                                ? unitAeBudget
+                                : unitBaseAe.multiply(BigDecimal.valueOf(candTarget));
+                            BigDecimal candNet = candPaid.subtract(batch.paidAeProgress).max(BigDecimal.ZERO);
+                            if (candNet.signum() <= 0 || simulateEnergy(energyService, storage, source, candNet, fePerAe)) {
+                                neededAe = candNet;
+                                break;
+                            }
+                            affordableStep = affordableStep == 1L ? 0L : affordableStep / 2L;
+                        }
+                        if (affordableStep <= 0L) {
+                            if (hasMissingExtras) {
+                                prepareLightningSubstitution(batch, storage, source, 1L, remaining);
+                                if (maxExtraAffordableCrafts(batch, storage, source, 1L, remaining) <= 0L) {
+                                    if (firstPauseReason == 0) firstPauseReason = 3;
+                                    continue;
+                                }
+                            }
+                            if (tryPrechargeSingleCraft(energyService, storage, source, batch, unitAeBudget, fePerAe)) {
+                                budget--;
+                                madeProgressThisTick = true;
+                                dirtyThisTick = true;
+                            } else if (firstPauseReason == 0) {
+                                firstPauseReason = 2;
+                            }
+                            continue;
+                        }
+                        step = affordableStep;
+                        completesOnePattern = (batch.baseWorkProgress + step) >= mult;
+                    }
+                    netAeToDraw = neededAe;
+                }
+
+                if (completesOnePattern && hasMissingExtras) {
+                    prepareLightningSubstitution(batch, storage, source, 1L, remaining);
+                    if (maxExtraAffordableCrafts(batch, storage, source, 1L, remaining) <= 0L) {
+                        if (firstPauseReason == 0) firstPauseReason = 3;
+                        continue;
+                    }
+                }
+
+                if (!creativePowerFree && netAeToDraw.signum() > 0) {
+                    IEnergyService energyService = grid.getEnergyService();
+                    if (!simulateEnergy(energyService, storage, source, netAeToDraw, fePerAe)) {
+                        if (firstPauseReason == 0) firstPauseReason = 2;
+                        continue;
+                    }
+                    if (completesOnePattern && hasMissingExtras
+                        && !acquireExtrasForPortion(batch, storage, source, 1L, remaining)) {
+                        if (firstPauseReason == 0) firstPauseReason = 3;
+                        continue;
+                    }
+                    executeEnergy(energyService, storage, source, netAeToDraw, fePerAe);
+                } else if (completesOnePattern && hasMissingExtras
+                    && !acquireExtrasForPortion(batch, storage, source, 1L, remaining)) {
+                    if (firstPauseReason == 0) firstPauseReason = 3;
+                    continue;
+                }
+
+                budget--;
+                madeProgressThisTick = true;
+                dirtyThisTick = true;
+                if (completesOnePattern) {
+                    batch.baseWorkProgress = 0L;
+                    batch.paidAeProgress = BigDecimal.ZERO;
+                    int beforeStacks = countCounterStacks(batch.pendingOutputs);
+                    if (remaining <= 1L) {
+                        batch.ownedInputs.clear();
+                        batch.pendingOutputs.addAll(batch.scheduledOutputs);
+                        batch.scheduledOutputs.clear();
+                        batch.completedCrafts = batch.craftCount;
+                        batch.processed = true;
+                    } else {
+                        consumeCounterPortion(batch.ownedInputs, 1L, remaining);
+                        moveCounterPortion(batch.scheduledOutputs, batch.pendingOutputs, 1L, remaining);
+                        batch.completedCrafts += 1L;
+                    }
+                    pendingOutputStacks += Math.max(0, countCounterStacks(batch.pendingOutputs) - beforeStacks);
+                    if (batchesPendingDelivery == null) {
+                        batchesPendingDelivery = new ArrayList<>();
+                    }
+                    batchesPendingDelivery.add(batch);
+                } else {
+                    batch.baseWorkProgress += step;
+                    if (!creativePowerFree) {
+                        batch.paidAeProgress = batch.paidAeProgress.add(netAeToDraw);
+                    }
+                }
+
+                recordProcessedBaseWork(step);
+                continue;
+            }
+
+            // Regular path (patternMultiplier <= maxParallel): cap per-tick pattern copies by maxParallel / patternMultiplier
+            long maxPortion = Math.min(remaining, Math.max(1L, maxParallel / mult));
+            long portion;
+            if (creativePowerFree) {
+                portion = maxPortion;
+            } else {
+                portion = maxAffordableCrafts(grid, storage, source, unitAeBudget, batch.paidAeProgress, maxPortion, fePerAe);
                 if (portion <= 0L) {
                     // Multi-tick energy pre-charge fallback when even 1 craft exceeds instant available power (e.g. 400M/800M FE SPS).
                     // Verify extra inputs are available for at least 1 craft before charging energy so we never pre-charge stalled batches.
@@ -1379,6 +1614,8 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             budget--;
             madeProgressThisTick = true;
             dirtyThisTick = true;
+            batch.baseWorkProgress = 0L;
+            int beforeStacks = countCounterStacks(batch.pendingOutputs);
             if (portion >= remaining) {
                 batch.ownedInputs.clear();
                 batch.pendingOutputs.addAll(batch.scheduledOutputs);
@@ -1391,21 +1628,10 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 moveCounterPortion(batch.scheduledOutputs, batch.pendingOutputs, portion, remaining);
                 batch.completedCrafts += portion;
             }
+            pendingOutputStacks += Math.max(0, countCounterStacks(batch.pendingOutputs) - beforeStacks);
 
-            if (level != null) {
-                long now = level.getGameTime();
-                if (now != lastExecutedBatchTick) {
-                    lastExecutedBatchTick = now;
-                    lastExecutedBatchCrafts = portion;
-                } else {
-                    lastExecutedBatchCrafts = lastExecutedBatchCrafts > Long.MAX_VALUE - portion
-                        ? Long.MAX_VALUE : lastExecutedBatchCrafts + portion;
-                }
-            }
-            if (overclocked) {
-                pendingProcessingCrafts = pendingProcessingCrafts > Long.MAX_VALUE - portion
-                    ? Long.MAX_VALUE : pendingProcessingCrafts + portion;
-            }
+            long realBaseCrafts = safeMultiply(portion, mult);
+            recordProcessedBaseWork(realBaseCrafts);
 
             // Stage batch for aggregated per-job output delivery at the end of this tick
             if (batchesPendingDelivery == null) {
@@ -1447,6 +1673,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (single.processed && delivered) {
                 pendingBatches.remove(single);
                 notifyPatternResult(single.sourceInterfacePos, single.unlockStack);
+                finishJobIfNoRemainingBatches(single.craftingJobId);
             } else if (!delivered) {
                 anyBlocked = true;
             }
@@ -1489,6 +1716,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (single.processed && delivered) {
                 pendingBatches.remove(single);
                 notifyPatternResult(single.sourceInterfacePos, single.unlockStack);
+                finishJobIfNoRemainingBatches(single.craftingJobId);
             }
             return !delivered;
         }
@@ -1532,6 +1760,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             if (batch.processed && isCounterEmpty(batch.pendingOutputs)) {
                 pendingBatches.remove(batch);
                 notifyPatternResult(batch.sourceInterfacePos, batch.unlockStack);
+                finishJobIfNoRemainingBatches(batch.craftingJobId);
             }
         }
         return anyBlocked;
@@ -1694,6 +1923,13 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         return true;
     }
 
+    public static BigDecimal energyTolerance(BigDecimal requested) {
+        if (requested == null) return BigDecimal.valueOf(0.01D);
+        double d = Math.abs(requested.doubleValue());
+        if (!Double.isFinite(d)) return BigDecimal.valueOf(0.01D);
+        return BigDecimal.valueOf(Math.max(0.01D, Math.ulp(d) * 4.0D));
+    }
+
     private boolean simulateEnergy(
         IEnergyService energyService,
         MEStorage storage,
@@ -1712,7 +1948,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             remainingAe = drawInternalAe(remainingAe, Actionable.SIMULATE);
             remainingAe = drawFlux(storage, source, remainingAe, fePerAe, Actionable.SIMULATE);
         }
-        return remainingAe.compareTo(BigDecimal.valueOf(0.01D)) <= 0;
+        return remainingAe.compareTo(energyTolerance(totalAe)) <= 0;
     }
 
     private void executeEnergy(
@@ -1770,7 +2006,13 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         if (!Double.isFinite(wanted) || wanted <= 0.0D || !Double.isFinite(simulatedWithReserve)) {
             return 0.0D;
         }
-        double safeMax = Math.max(0.0D, simulatedWithReserve - Math.max(0.0D, reserve));
+        double effectiveReserve = Math.max(0.0D, reserve);
+        // When wanted is so large (> ~9e15 AE) that wanted + reserve rounds back to wanted in IEEE-754,
+        // avoid precision collapse by checking whether the simulated draw reaches at least wanted.
+        if (effectiveReserve > 0.0D && (wanted + effectiveReserve) == wanted) {
+            return simulatedWithReserve >= wanted ? wanted : Math.max(0.0D, simulatedWithReserve - effectiveReserve);
+        }
+        double safeMax = Math.max(0.0D, simulatedWithReserve - effectiveReserve);
         return Math.min(wanted, safeMax);
     }
 
@@ -1779,7 +2021,11 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         double wanted = remainingAe.doubleValue();
         if (!Double.isFinite(wanted) || wanted <= 0.0D) return remainingAe;
         double reserve = gridAeReserve(energyService);
-        double simTotal = energyService.extractAEPower(wanted + reserve, Actionable.SIMULATE, PowerMultiplier.CONFIG);
+        double probe = wanted + reserve;
+        if (probe == wanted && reserve > 0.0D) {
+            probe = Math.nextUp(wanted);
+        }
+        double simTotal = energyService.extractAEPower(probe, Actionable.SIMULATE, PowerMultiplier.CONFIG);
         double draw = safeGridDrawAboveReserve(wanted, simTotal, reserve);
         if (draw <= 0.0D) return remainingAe;
         double extracted = energyService.extractAEPower(draw, mode, PowerMultiplier.CONFIG);
@@ -1882,7 +2128,83 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
 
     // ---- Thermal & ECO Smart Cooling Regulation ----
 
+    public static double resolveCoolingRatePerSecond(@Nullable CoolingRecipe recipe) {
+        if (recipe == null) return 0.0D;
+        if (COOLING_RATE_HANDLE != null) {
+            try {
+                double rate = (double) COOLING_RATE_HANDLE.invoke(recipe);
+                if (Double.isFinite(rate) && rate > 0.0D) {
+                    return rate;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return WorkstationTier.defaultCoolingRatePerSecond(recipe.maxOverclock());
+    }
+
+    public static int resolveExplicitWorkstationParallelism(@Nullable CoolingRecipe recipe) {
+        if (recipe == null || WORKSTATION_PARALLELISM_HANDLE == null) return 0;
+        try {
+            int val = (int) WORKSTATION_PARALLELISM_HANDLE.invoke(recipe);
+            return Math.max(0, val);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private boolean isRecoveryCoolant(@Nullable CoolingRecipe recipe, FluidStack fluid) {
+        if (recipe == null || fluid.isEmpty()) return false;
+        if (level != null) {
+            var fluidRegistry = level.registryAccess().registry(Registries.FLUID);
+            if (fluidRegistry.isPresent()) {
+                var tag = fluidRegistry.get().getTag(RECOVERY_COOLANTS_TAG);
+                if (tag.isPresent() && tag.get().size() > 0) {
+                    return fluid.is(RECOVERY_COOLANTS_TAG);
+                }
+            }
+        }
+        return recipe.maxOverclock() >= 9;
+    }
+
+    private static double scaledCoolingRate(double baseCoolingPerSecond, double currentTemperature) {
+        if (baseCoolingPerSecond <= 0.0D || !Double.isFinite(baseCoolingPerSecond)) return 0.0D;
+        if (!LargeWorkstationThermal.mediumRules()) {
+            return baseCoolingPerSecond;
+        }
+        return baseCoolingPerSecond * Math.max(0.0D, currentTemperature - LargeWorkstationThermal.MIN_TEMPERATURE) / 85.0D;
+    }
+
     private void tickThermal() {
+        // React immediately to runtime /neoecoae workstation config toggles (difficulty & ignoreUpgradeCards)
+        LargeWorkstationThermalDifficulty currentDifficulty = LargeWorkstationThermal.difficulty();
+        if (currentDifficulty != lastDifficulty) {
+            lastDifficulty = currentDifficulty;
+            if (!isTemperatureEnabled()) {
+                parallelPenaltyStep = 0;
+            } else {
+                double latch = LargeWorkstationThermal.overheatTemperature();
+                if (temperature >= latch) {
+                    temperature = latch;
+                    overheated = true;
+                }
+                parallelPenaltyStep = LargeWorkstationThermal.mediumRules()
+                    ? LargeWorkstationThermal.parallelStep(parallelPenaltyStep, temperature)
+                    : 0;
+            }
+            setChanged();
+            wakeGrid();
+            markForUpdate();
+        }
+        boolean currentIgnoreCards = NEConfig.largeWorkstationIgnoreUpgradeCards;
+        if (currentIgnoreCards != lastIgnoreUpgradeCards) {
+            lastIgnoreUpgradeCards = currentIgnoreCards;
+            setChanged();
+            wakeGrid();
+            markForUpdate();
+            for (var iface : getInterfaceEntities()) {
+                iface.getWorkstationProvider().updatePatterns();
+            }
+        }
+
         // Transfer any manually-inserted coolant from input hatch into ECO's smart cooling tank,
         // respecting the Input Hatch's configured stock ceiling so it never overfills past the user's cap.
         var smart = getSmartCoolingModule();
@@ -1901,6 +2223,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         }
 
         if (!isTemperatureEnabled()) {
+            parallelPenaltyStep = 0;
             pendingProcessingCrafts = 0L;
             processingHeatPerSecond = 0.0D;
             preheatPerSecond = 0.0D;
@@ -1924,6 +2247,9 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 : 1.0D)
             : 0.0D;
 
+        FluidTank activeTank = getActiveCoolantTank();
+        FluidStack activeFluid = activeTank == null ? FluidStack.EMPTY : activeTank.getFluid();
+
         if (smart != null) {
             // Smart Cooling Module active temperature regulation
             double procTick = (!overheated && load > 0.0D)
@@ -1934,15 +2260,17 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             double natTick = 0.0D;
 
             if (overheated) {
-                CoolingRecipe coolant = findCoolantRecipe();
-                boolean consumed = isActiveCooling() && coolant != null && coolant.maxOverclock() >= 9
-                    && consumeCoolant(coolant, COOLANT_PER_TICK);
-                var result = LargeWorkstationThermal.step(
-                    new LargeWorkstationThermal.State(temperature, true, recoveryTicks),
-                    0.0D, 0.0D, coolant == null ? 0 : coolant.maxOverclock(), consumed);
-                temperature = result.state().temperature();
-                overheated = result.state().overheated();
-                recoveryTicks = result.state().recoveryTicks();
+                RecipeHolder<CoolingRecipe> coolantHolder = findCoolantRecipeHolder();
+                CoolingRecipe coolant = coolantHolder == null ? null : coolantHolder.value();
+                boolean recoveryAllowed = isRecoveryCoolant(coolant, activeFluid);
+                boolean consumed = isActiveCooling() && coolantHolder != null && recoveryAllowed
+                    && consumeCoolant(coolantHolder, COOLANT_PER_TICK);
+                var result = stepThermalWithCustomCooling(
+                    temperature, true, recoveryTicks, 0.0D, 0.0D, consumed ? 1.0D : 0.0D
+                );
+                temperature = result.temperature();
+                overheated = result.overheated();
+                recoveryTicks = result.recoveryTicks();
                 coolTick = result.cooling();
                 if (!consumed) lastCoolingProblem = 1;
             } else {
@@ -1968,24 +2296,26 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                         lastCoolingProblem = 3;
                     }
                 } else {
-                    CoolingRecipe coolant = findCoolantRecipe();
-                    if (coolant == null) {
+                    RecipeHolder<CoolingRecipe> coolantHolder = findCoolantRecipeHolder();
+                    CoolingRecipe coolant = coolantHolder == null ? null : coolantHolder.value();
+                    if (coolantHolder == null || coolant == null) {
                         temperature = baseline;
                         lastCoolingProblem = 1;
                     } else {
-                        double ratePerTick = LargeWorkstationThermal.coolingPerSecond(coolant.maxOverclock(), baseline)
+                        double baseCoolingPerSec = resolveCoolingRatePerSecond(coolant);
+                        double ratePerTick = scaledCoolingRate(baseCoolingPerSec, baseline)
                             / LargeWorkstationThermal.TICKS_PER_SECOND;
                         double maxDrop = ratePerTick * ECOLargeIntegratedWorkingStationBlockEntity.SMART_COOLING_COOLANT_MULTIPLIER;
                         double needed = Math.min(-delta, maxDrop);
                         int mb = clampSmartCoolantMb(needed, maxDrop);
                         smartCoolingCoolantDemand = mb;
                         double power = getCompatSmartCoolingPower();
-                        if (!canConsumeCoolant(coolant, mb)) {
+                        if (!canConsumeCoolant(coolantHolder, mb)) {
                             temperature = baseline;
                         } else if (grid == null || !payAuxPower(grid, power)) {
                             temperature = baseline;
                             lastCoolingProblem = 3;
-                        } else if (consumeCoolant(coolant, mb)) {
+                        } else if (consumeCoolant(coolantHolder, mb)) {
                             coolTick = needed;
                             temperature = Math.max(minTemp, baseline - needed);
                         } else {
@@ -2001,7 +2331,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             }
             recordThermalRates(procTick, preTick, coolTick, natTick, temperature - prevTemp);
         } else {
-            // Exact vanilla ECO thermal step (matches ECO heating, active cooling, 0.1 K/s natural cooling & 15s recovery!)
+            // Vanilla ECO thermal step with support for custom coolant rates, arbitrary coolant tiers, and recovery tags
             var grid = getMainNode().getGrid();
             double preheatFraction = 0.0D;
             if (!overheated && preheating && overclocked && grid != null
@@ -2009,26 +2339,25 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 && payAuxPower(grid, LargeWorkstationThermal.PREHEAT_AE_PER_TICK)) {
                 preheatFraction = 1.0D;
             }
-            CoolingRecipe coolant = findCoolantRecipe();
-            int coolantTier = coolant == null ? 0 : coolant.maxOverclock();
+            RecipeHolder<CoolingRecipe> coolantHolder = findCoolantRecipeHolder();
+            CoolingRecipe coolant = coolantHolder == null ? null : coolantHolder.value();
             boolean consumedCoolant = false;
+            double activeCoolingRate = 0.0D;
             if (activeCooling && (overheated || temperature > minTemp || load > 0.0D)) {
-                if (coolant != null && (!overheated || coolantTier >= 9) && consumeCoolant(coolant, COOLANT_PER_TICK)) {
+                boolean allowed = coolantHolder != null && (!overheated || isRecoveryCoolant(coolant, activeFluid));
+                if (allowed && consumeCoolant(coolantHolder, COOLANT_PER_TICK)) {
                     consumedCoolant = true;
+                    activeCoolingRate = overheated ? 1.0D : resolveCoolingRatePerSecond(coolant);
                 } else {
                     lastCoolingProblem = 1;
                 }
             }
-            var result = LargeWorkstationThermal.step(
-                new LargeWorkstationThermal.State(temperature, overheated, recoveryTicks),
-                load,
-                preheatFraction,
-                coolantTier,
-                consumedCoolant
+            var result = stepThermalWithCustomCooling(
+                temperature, overheated, recoveryTicks, load, preheatFraction, consumedCoolant ? activeCoolingRate : 0.0D
             );
-            temperature = result.state().temperature();
-            overheated = result.state().overheated();
-            recoveryTicks = result.state().recoveryTicks();
+            temperature = result.temperature();
+            overheated = result.overheated();
+            recoveryTicks = result.recoveryTicks();
             recordThermalRates(
                 result.processingHeat(),
                 result.preheatHeat(),
@@ -2037,6 +2366,72 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 temperature - prevTemp
             );
         }
+
+        // Update MEDIUM hysteresis parallel penalty step and wake grid if parallelism bucket changed
+        int nextStep = LargeWorkstationThermal.mediumRules()
+            ? LargeWorkstationThermal.parallelStep(parallelPenaltyStep, temperature)
+            : 0;
+        if (nextStep != parallelPenaltyStep) {
+            parallelPenaltyStep = nextStep;
+            setChanged();
+            wakeGrid();
+        }
+    }
+
+    private record CustomThermalResult(
+        double temperature,
+        boolean overheated,
+        int recoveryTicks,
+        double processingHeat,
+        double preheatHeat,
+        double cooling,
+        double naturalCooling
+    ) {}
+
+    private static CustomThermalResult stepThermalWithCustomCooling(
+        double currentTemp,
+        boolean isOverheated,
+        int currentRecoveryTicks,
+        double load,
+        double preheatFraction,
+        double activeCoolingPerSecond
+    ) {
+        double minTemp = LargeWorkstationThermal.MIN_TEMPERATURE;
+        double latch = LargeWorkstationThermal.overheatTemperature();
+        if (isOverheated) {
+            if (activeCoolingPerSecond <= 0.0D) {
+                return new CustomThermalResult(latch, true, 0, 0.0D, 0.0D, 0.0D, 0.0D);
+            }
+            int nextRecovery = currentRecoveryTicks + 1;
+            if (nextRecovery >= LargeWorkstationThermal.RECOVERY_TICKS) {
+                double drop = Math.max(0.0D, currentTemp - minTemp);
+                return new CustomThermalResult(minTemp, false, 0, 0.0D, 0.0D, drop, 0.0D);
+            }
+            double nextTemp = minTemp + (latch - minTemp)
+                * (LargeWorkstationThermal.RECOVERY_TICKS - nextRecovery)
+                / (double) LargeWorkstationThermal.RECOVERY_TICKS;
+            double drop = Math.max(0.0D, currentTemp - nextTemp);
+            return new CustomThermalResult(nextTemp, true, nextRecovery, 0.0D, 0.0D, drop, 0.0D);
+        }
+
+        double safeLoad = Double.isFinite(load) ? Math.max(0.0D, load) : 0.0D;
+        double safePreheat = Double.isFinite(preheatFraction) ? Math.clamp(preheatFraction, 0.0D, 1.0D) : 0.0D;
+        double procTick = safeLoad > 0.0D
+            ? LargeWorkstationThermal.heatingPerSecond(currentTemp) * safeLoad / LargeWorkstationThermal.TICKS_PER_SECOND
+            : 0.0D;
+        double preTick = safePreheat > 0.0D
+            ? LargeWorkstationThermal.preheatPerSecond(currentTemp) * safePreheat / LargeWorkstationThermal.TICKS_PER_SECOND
+            : 0.0D;
+        double heated = Math.min(latch - minTemp, Math.max(0.0D, (currentTemp - minTemp) + procTick + preTick));
+        double coolTick = activeCoolingPerSecond > 0.0D
+            ? Math.min(heated, scaledCoolingRate(activeCoolingPerSecond, currentTemp) / LargeWorkstationThermal.TICKS_PER_SECOND)
+            : 0.0D;
+        double natTick = (safeLoad == 0.0D && safePreheat == 0.0D)
+            ? Math.min(heated - coolTick, LargeWorkstationThermal.IDLE_COOLING_PER_SECOND / LargeWorkstationThermal.TICKS_PER_SECOND)
+            : 0.0D;
+        double nextTemp = Math.clamp(minTemp + heated - coolTick - natTick, minTemp, latch);
+        boolean nextOverheated = nextTemp >= latch;
+        return new CustomThermalResult(nextTemp, nextOverheated, 0, procTick, preTick, coolTick, natTick);
     }
 
     private void recordThermalRates(double procTick, double preTick, double coolTick, double natTick, double netTick) {
@@ -2048,40 +2443,38 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         temperatureChangePerSecond = temperatureChangePerSecond * (1.0D - alpha) + netTick * LargeWorkstationThermal.TICKS_PER_SECOND * alpha;
     }
 
-    private double coolingRatePerSecond(CoolingRecipe coolant) {
-        double base = coolant.maxOverclock() >= 9 ? 0.6D : coolant.maxOverclock() >= 6 ? 0.3D : 0.1D;
-        if (NEConfig.largeWorkstationThermalDifficulty == LargeWorkstationThermalDifficulty.MEDIUM) {
-            return base * Math.max(0.1D, (temperature - LargeWorkstationThermal.MIN_TEMPERATURE) / 85.0D);
-        }
-        return base;
-    }
-
     @Nullable
-    private CoolingRecipe findCoolantRecipe() {
+    private RecipeHolder<CoolingRecipe> findCoolantRecipeHolder() {
         FluidTank tank = getActiveCoolantTank();
         if (level == null || tank == null || tank.isEmpty()) {
             cachedCoolantFluid = null;
-            cachedCoolantRecipe = null;
+            cachedCoolantRecipeHolder = null;
             return null;
         }
         FluidStack fluid = tank.getFluid();
         RecipeManager manager = level.getRecipeManager();
         if (manager == cachedCoolantRecipeManager && fluid.getFluid() == cachedCoolantFluid && fluid.isComponentsPatchEmpty()) {
-            return cachedCoolantRecipe;
+            return cachedCoolantRecipeHolder;
         }
-        CoolingRecipe found = null;
+        RecipeHolder<CoolingRecipe> found = null;
         for (RecipeHolder<CoolingRecipe> holder : manager.getAllRecipesFor(NERecipeTypes.COOLING.get())) {
             if (holder.value().input().ingredient().test(fluid)) {
-                found = holder.value();
+                found = holder;
                 break;
             }
         }
         if (fluid.isComponentsPatchEmpty()) {
             cachedCoolantRecipeManager = manager;
             cachedCoolantFluid = fluid.getFluid();
-            cachedCoolantRecipe = found;
+            cachedCoolantRecipeHolder = found;
         }
         return found;
+    }
+
+    @Nullable
+    private CoolingRecipe findCoolantRecipe() {
+        RecipeHolder<CoolingRecipe> holder = findCoolantRecipeHolder();
+        return holder == null ? null : holder.value();
     }
 
     public static int clampSmartCoolantMb(double needed, double maxDrop) {
@@ -2092,17 +2485,38 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         return Math.clamp((int) Math.ceil(SMART_COOLANT_PER_TICK * ratio), 1, SMART_COOLANT_PER_TICK);
     }
 
-    private boolean canConsumeCoolant(CoolingRecipe recipe, int mb) {
+    public record ByproductStep(int producedMb, long nextRemainder) {}
+
+    public static ByproductStep computeByproductStep(
+        int outputAmount,
+        int inputAmount,
+        int consumedMb,
+        long currentRemainder
+    ) {
+        long rem = Math.max(0L, currentRemainder);
+        if (outputAmount <= 0 || inputAmount <= 0 || consumedMb <= 0) {
+            return new ByproductStep(0, rem);
+        }
+        long numerator = (long) outputAmount * consumedMb + rem;
+        long produced = numerator / inputAmount;
+        long nextRem = numerator % inputAmount;
+        return new ByproductStep((int) Math.min(Integer.MAX_VALUE, produced), nextRem);
+    }
+
+    private boolean canConsumeCoolant(RecipeHolder<CoolingRecipe> holder, int mb) {
         FluidTank inTank = getActiveCoolantTank();
         if (inTank == null || inTank.getFluidAmount() < mb) {
             lastCoolingProblem = 1;
             return false;
         }
+        CoolingRecipe recipe = holder.value();
         var outHatch = getOutputHatch();
         FluidStack byproduct = recipe.output();
         if (!byproduct.isEmpty() && recipe.input().amount() > 0) {
-            int scaledOut = (int) Math.max(1L, ((long) byproduct.getAmount() * mb) / recipe.input().amount());
-            if (outHatch == null || !outHatch.acceptByproduct(byproduct.copyWithAmount(scaledOut), true)) {
+            long rem = coolantByproductRemainders.getOrDefault(holder.id(), 0L);
+            ByproductStep step = computeByproductStep(byproduct.getAmount(), recipe.input().amount(), mb, rem);
+            if (step.producedMb() > 0
+                && (outHatch == null || !outHatch.acceptByproduct(byproduct.copyWithAmount(step.producedMb()), true))) {
                 lastCoolingProblem = 2;
                 return false;
             }
@@ -2110,32 +2524,41 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         return true;
     }
 
-    private boolean consumeCoolant(CoolingRecipe recipe, int mb) {
-        if (!canConsumeCoolant(recipe, mb)) {
+    private boolean consumeCoolant(RecipeHolder<CoolingRecipe> holder, int mb) {
+        if (!canConsumeCoolant(holder, mb)) {
             return false;
         }
         FluidTank inTank = getActiveCoolantTank();
         if (inTank == null) return false;
+        CoolingRecipe recipe = holder.value();
         var outHatch = getOutputHatch();
         FluidStack byproduct = recipe.output();
-        int scaledOut = 0;
+        ByproductStep step = null;
         if (!byproduct.isEmpty() && recipe.input().amount() > 0) {
-            scaledOut = (int) Math.max(1L, ((long) byproduct.getAmount() * mb) / recipe.input().amount());
+            long rem = coolantByproductRemainders.getOrDefault(holder.id(), 0L);
+            step = computeByproductStep(byproduct.getAmount(), recipe.input().amount(), mb, rem);
         }
         inTank.drain(mb, IFluidHandler.FluidAction.EXECUTE);
-        if (scaledOut > 0 && outHatch != null) {
-            outHatch.acceptByproduct(byproduct.copyWithAmount(scaledOut), false);
+        if (step != null) {
+            if (step.nextRemainder() > 0L) {
+                coolantByproductRemainders.put(holder.id(), step.nextRemainder());
+            } else {
+                coolantByproductRemainders.remove(holder.id());
+            }
+            if (step.producedMb() > 0 && outHatch != null) {
+                outHatch.acceptByproduct(byproduct.copyWithAmount(step.producedMb()), false);
+            }
         }
         return true;
     }
 
     private boolean payLegacyCoolantTick(IGrid grid) {
-        CoolingRecipe recipe = findCoolantRecipe();
-        if (recipe == null) return false;
+        RecipeHolder<CoolingRecipe> holder = findCoolantRecipeHolder();
+        if (holder == null) return false;
         int mb = hasSmartCoolingModule() ? SMART_COOLANT_PER_TICK : COOLANT_PER_TICK;
-        if (!canConsumeCoolant(recipe, mb)) return false;
+        if (!canConsumeCoolant(holder, mb)) return false;
         if (hasSmartCoolingModule() && !payAuxPower(grid, SMART_COOLING_AE_PER_TICK)) return false;
-        return consumeCoolant(recipe, mb);
+        return consumeCoolant(holder, mb);
     }
 
     private boolean payAuxPower(IGrid grid, double ae) {
@@ -2189,7 +2612,7 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
     }
     @Override public void onCompatCoolantChanged() {
         cachedCoolantFluid = null;
-        cachedCoolantRecipe = null;
+        cachedCoolantRecipeHolder = null;
         wakeGrid();
         if (level != null) {
             long tick = level.getGameTime();
@@ -2198,6 +2621,80 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 markForUpdate();
             }
         }
+    }
+
+    private void recordProcessedBaseWork(long baseCrafts) {
+        if (baseCrafts <= 0L) return;
+        if (level != null) {
+            long now = level.getGameTime();
+            if (now != lastExecutedBatchTick) {
+                lastExecutedBatchTick = now;
+                lastExecutedBatchCrafts = baseCrafts;
+            } else {
+                lastExecutedBatchCrafts = lastExecutedBatchCrafts > Long.MAX_VALUE - baseCrafts
+                    ? Long.MAX_VALUE : lastExecutedBatchCrafts + baseCrafts;
+            }
+        }
+        if (overclocked) {
+            pendingProcessingCrafts = pendingProcessingCrafts > Long.MAX_VALUE - baseCrafts
+                ? Long.MAX_VALUE : pendingProcessingCrafts + baseCrafts;
+        }
+    }
+
+    public record MultiplierProgressStep(long baseWorkStep, long completedPatterns, long nextBaseWorkProgress) {}
+
+    public static MultiplierProgressStep computeMultiplierProgressStep(
+        long remainingPatterns,
+        long patternMultiplier,
+        long baseWorkProgress,
+        int maxParallel
+    ) {
+        if (remainingPatterns <= 0L || maxParallel <= 0) {
+            return new MultiplierProgressStep(0L, 0L, Math.max(0L, baseWorkProgress));
+        }
+        long mult = Math.max(1L, patternMultiplier);
+        if (mult <= maxParallel) {
+            long portion = Math.min(remainingPatterns, Math.max(1L, maxParallel / mult));
+            return new MultiplierProgressStep(safeMultiply(portion, mult), portion, 0L);
+        }
+        long progress = Math.clamp(baseWorkProgress, 0L, mult - 1L);
+        long step = Math.min((long) maxParallel, mult - progress);
+        long next = progress + step;
+        if (next >= mult) {
+            return new MultiplierProgressStep(step, 1L, 0L);
+        }
+        return new MultiplierProgressStep(step, 0L, next);
+    }
+
+    private static long safeMultiply(long a, long b) {
+        if (a <= 0L || b <= 0L) return 0L;
+        if (a > Long.MAX_VALUE / b) return Long.MAX_VALUE;
+        return a * b;
+    }
+
+    private static int countCounterStacks(KeyCounter counter) {
+        int count = 0;
+        for (var entry : counter) {
+            if (entry.getLongValue() > 0L) count++;
+        }
+        return count;
+    }
+
+    private void finishJobIfNoRemainingBatches(@Nullable UUID jobId) {
+        if (level == null || jobId == null) return;
+        for (PendingBatch other : pendingBatches) {
+            if (jobId.equals(other.craftingJobId)) {
+                return;
+            }
+        }
+        finishJobLifecycle(level, jobId);
+    }
+
+    private static void finishJobLifecycle(@Nullable net.minecraft.world.level.Level level, @Nullable UUID jobId) {
+        if (level == null || jobId == null) return;
+        try {
+            ECOCraftingJobLifecycle.finish(level, jobId, false);
+        } catch (Throwable ignored) {}
     }
 
     private void wakeGrid() {
@@ -2468,6 +2965,20 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         data.putDouble("temperature", temperature);
         data.putBoolean("overheated", overheated);
         data.putInt("recoveryTicks", recoveryTicks);
+        if (parallelPenaltyStep > 0) {
+            data.putInt("parallelPenaltyStep", parallelPenaltyStep);
+        }
+        if (!coolantByproductRemainders.isEmpty()) {
+            CompoundTag remTag = new CompoundTag();
+            for (var entry : coolantByproductRemainders.entrySet()) {
+                if (entry.getValue() > 0L) {
+                    remTag.putLong(entry.getKey().toString(), entry.getValue());
+                }
+            }
+            if (!remTag.isEmpty()) {
+                data.put("coolantByproductRemainders", remTag);
+            }
+        }
 
         ListTag batchList = new ListTag();
         for (PendingBatch batch : pendingBatches) {
@@ -2489,6 +3000,27 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         temperature = data.contains("temperature") ? data.getDouble("temperature") : LargeWorkstationThermal.MIN_TEMPERATURE;
         overheated = data.getBoolean("overheated");
         recoveryTicks = data.getInt("recoveryTicks");
+        if (data.contains("parallelPenaltyStep")) {
+            parallelPenaltyStep = Math.clamp(data.getInt("parallelPenaltyStep"), 0, 15);
+        } else {
+            parallelPenaltyStep = LargeWorkstationThermal.mediumRules()
+                ? LargeWorkstationThermal.parallelStep(0, temperature)
+                : 0;
+        }
+        lastDifficulty = LargeWorkstationThermal.difficulty();
+        lastIgnoreUpgradeCards = NEConfig.largeWorkstationIgnoreUpgradeCards;
+
+        coolantByproductRemainders.clear();
+        if (data.contains("coolantByproductRemainders", Tag.TAG_COMPOUND)) {
+            CompoundTag remTag = data.getCompound("coolantByproductRemainders");
+            for (String key : remTag.getAllKeys()) {
+                ResourceLocation id = ResourceLocation.tryParse(key);
+                long val = remTag.getLong(key);
+                if (id != null && val > 0L) {
+                    coolantByproductRemainders.put(id, val);
+                }
+            }
+        }
 
         pendingBatches.clear();
         hadDroppedBatchesOnLoad = false;
@@ -2510,6 +3042,8 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
         final UUID id;
         final long craftCount;
         long completedCrafts;
+        long patternMultiplier = 1L;
+        long baseWorkProgress;
         @Nullable final UUID craftingJobId;
         @Nullable final BlockPos sourceInterfacePos;
         @Nullable ResourceLocation recipeId;
@@ -2543,11 +3077,22 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
             return processed ? 0L : Math.max(0L, craftCount - completedCrafts);
         }
 
+        long remainingBaseWork() {
+            if (processed) return 0L;
+            long remPatterns = remainingCrafts();
+            if (remPatterns <= 0L) return 0L;
+            long mult = Math.max(1L, patternMultiplier);
+            long total = safeMultiply(remPatterns, mult);
+            return Math.max(0L, total - Math.max(0L, baseWorkProgress));
+        }
+
         CompoundTag save(HolderLookup.Provider registries) {
             CompoundTag tag = new CompoundTag();
             tag.putUUID("id", id);
             tag.putLong("craftCount", craftCount);
             if (completedCrafts > 0L) tag.putLong("completedCrafts", completedCrafts);
+            if (patternMultiplier > 1L) tag.putLong("patternMultiplier", patternMultiplier);
+            if (baseWorkProgress > 0L) tag.putLong("baseWorkProgress", baseWorkProgress);
             if (craftingJobId != null) tag.putUUID("jobId", craftingJobId);
             if (sourceInterfacePos != null) tag.putLong("sourceIface", sourceInterfacePos.asLong());
             if (recipeId != null) tag.putString("recipeId", recipeId.toString());
@@ -2577,6 +3122,12 @@ public class TieredWorkstationControllerBlockEntity extends AENetworkedPoweredBl
                 ? BlockPos.of(tag.getLong("sourceIface")) : null;
             PendingBatch batch = new PendingBatch(id, count, jobId, srcIface);
             batch.completedCrafts = Math.clamp(tag.getLong("completedCrafts"), 0L, count);
+            batch.patternMultiplier = Math.max(1L, tag.contains("patternMultiplier") ? tag.getLong("patternMultiplier") : 1L);
+            batch.baseWorkProgress = Math.clamp(
+                tag.getLong("baseWorkProgress"),
+                0L,
+                Math.max(0L, batch.patternMultiplier - 1L)
+            );
             if (tag.contains("recipeId")) batch.recipeId = ResourceLocation.tryParse(tag.getString("recipeId"));
             batch.awaitingModule = tag.getBoolean("awaitingModule");
             batch.returningInputs = tag.getBoolean("returningInputs");

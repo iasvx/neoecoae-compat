@@ -31,9 +31,11 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -48,10 +50,15 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     private final WorkstationTier tier;
     private final IUpgradeInventory capacityUpgrades;
     private final InternalInventory visiblePatternInventory = new EffectivePatternInventory();
+    private final BitSet occupiedPatternSlots;
+    private final TreeMap<Integer, IPatternDetails> compatibleSlotPatterns = new TreeMap<>();
 
+    private List<IPatternDetails> compatibleDiskPatterns = List.of();
     private List<IPatternDetails> compatiblePatterns = List.of();
     private Set<IPatternDetails> compatiblePatternSet = Set.of();
-    private boolean dirty = true;
+    private boolean fullRebuildRequired = true;
+    private boolean diskRebuildRequired = true;
+    private boolean flattenedDirty = true;
     private Object lastRecipes;
     private long lastReloadGeneration = -1L;
     private long lastDiskRevision = -1L;
@@ -64,6 +71,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         super(host.getMainNode(), host, tier.maxPatternSlots());
         this.host = host;
         this.tier = tier;
+        this.occupiedPatternSlots = new BitSet(tier.maxPatternSlots());
         this.capacityUpgrades = UpgradeInventories.forMachine(
             host.getBlockState().getBlock(),
             tier.upgradeSlots(),
@@ -138,7 +146,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
 
     private void onCapacityUpgradesChanged() {
         host.saveChanges();
-        dirty = true;
+        invalidateAllCaches();
         ICraftingProvider.requestUpdate(host.getMainNode());
         host.markForUpdate();
     }
@@ -146,22 +154,67 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     @Override
     public void onChangeInventory(AppEngInternalInventory inv, int slot) {
         host.saveChanges();
+        long prevDiskRev = host.diskRevision();
         host.onPatternSlotChanged(slot);
         disableSmartDoubling();
-        dirty = true;
+
+        var level = host.getLevel();
+        var controller = host.controller();
+        if (!fullRebuildRequired && level != null && controller != null && controller == lastController
+            && slot >= 0 && slot < tier.maxPatternSlots()
+            && lastRecipes == LargeWorkstationRecipes.getSupportedRecipes(level)
+            && lastReloadGeneration == AE2PatternIntrospection.reloadGeneration()) {
+            refreshSingleSlot(slot, controller);
+            if (host.diskRevision() != prevDiskRev) {
+                diskRebuildRequired = true;
+            }
+            flattenedDirty = true;
+        } else {
+            invalidateAllCaches();
+        }
+        ICraftingProvider.requestUpdate(host.getMainNode());
+    }
+
+    public void onDiskChanged() {
+        diskRebuildRequired = true;
+        flattenedDirty = true;
         ICraftingProvider.requestUpdate(host.getMainNode());
     }
 
     @Override
     public void updatePatterns() {
         disableSmartDoubling();
-        dirty = true;
+        invalidateAllCaches();
         ICraftingProvider.requestUpdate(host.getMainNode());
     }
 
     public void onMainNodeStateChanged() {
-        dirty = true;
+        invalidateAllCaches();
         ICraftingProvider.requestUpdate(host.getMainNode());
+    }
+
+    private void invalidateAllCaches() {
+        fullRebuildRequired = true;
+        diskRebuildRequired = true;
+        flattenedDirty = true;
+    }
+
+    private void refreshSingleSlot(int slot, TieredWorkstationControllerBlockEntity controller) {
+        var level = host.getLevel();
+        if (level == null) return;
+        ItemStack stack = super.getPatternInv().getStackInSlot(slot);
+        if (stack.isEmpty()) {
+            occupiedPatternSlots.clear(slot);
+            compatibleSlotPatterns.remove(slot);
+            return;
+        }
+        occupiedPatternSlots.set(slot);
+        IPatternDetails details = PatternDetailsHelper.decodePattern(stack, level);
+        if (details != null && controller.acceptPattern(details, null, false)) {
+            compatibleSlotPatterns.put(slot, details);
+        } else {
+            compatibleSlotPatterns.remove(slot);
+        }
     }
 
     @Override
@@ -169,7 +222,7 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
         super.readFromNBT(tag, registries);
         capacityUpgrades.readFromNBT(tag, "tieredCapacityUpgrades", registries);
         disableSmartDoubling();
-        dirty = true;
+        invalidateAllCaches();
     }
 
     private void disableSmartDoubling() {
@@ -199,41 +252,71 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
     @Override
     public List<IPatternDetails> getAvailablePatterns() {
         var controller = host.controller();
-        if (host.getLevel() == null || controller == null) {
+        var level = host.getLevel();
+        if (level == null || controller == null) {
             lastController = null;
+            occupiedPatternSlots.clear();
+            compatibleSlotPatterns.clear();
+            compatibleDiskPatterns = List.of();
             compatiblePatterns = List.of();
             compatiblePatternSet = Set.of();
+            invalidateAllCaches();
             return List.of();
         }
-        Object recipes = LargeWorkstationRecipes.getSupportedRecipes(host.getLevel());
+        Object recipes = LargeWorkstationRecipes.getSupportedRecipes(level);
         long reloadGen = AE2PatternIntrospection.reloadGeneration();
         long diskRev = host.diskRevision();
-        if (!dirty && lastController == controller && lastRecipes == recipes
-            && lastReloadGeneration == reloadGen && lastDiskRevision == diskRev) {
-            return compatiblePatterns;
+
+        if (lastController != controller || lastRecipes != recipes || lastReloadGeneration != reloadGen) {
+            fullRebuildRequired = true;
+            diskRebuildRequired = true;
         }
-        List<IPatternDetails> result = new ArrayList<>();
-        var inv = super.getPatternInv();
-        for (int i = 0; i < inv.size(); i++) {
-            ItemStack stack = inv.getStackInSlot(i);
-            if (stack.isEmpty()) continue;
-            IPatternDetails details = PatternDetailsHelper.decodePattern(stack, host.getLevel());
-            if (details != null && controller.acceptPattern(details, null, false)) {
-                result.add(details);
+        if (lastDiskRevision != diskRev) {
+            diskRebuildRequired = true;
+        }
+
+        if (fullRebuildRequired) {
+            occupiedPatternSlots.clear();
+            compatibleSlotPatterns.clear();
+            var inv = super.getPatternInv();
+            for (int i = 0; i < inv.size(); i++) {
+                ItemStack stack = inv.getStackInSlot(i);
+                if (stack.isEmpty()) continue;
+                occupiedPatternSlots.set(i);
+                IPatternDetails details = PatternDetailsHelper.decodePattern(stack, level);
+                if (details != null && controller.acceptPattern(details, null, false)) {
+                    compatibleSlotPatterns.put(i, details);
+                }
             }
+            lastController = controller;
+            lastRecipes = recipes;
+            lastReloadGeneration = reloadGen;
+            fullRebuildRequired = false;
+            flattenedDirty = true;
         }
-        for (IPatternDetails details : host.decodeDiskPatterns()) {
-            if (details != null && controller.acceptPattern(details, null, false)) {
-                result.add(details);
+
+        if (diskRebuildRequired) {
+            List<IPatternDetails> diskList = new ArrayList<>();
+            for (IPatternDetails details : host.decodeDiskPatterns()) {
+                if (details != null && controller.acceptPattern(details, null, false)) {
+                    diskList.add(details);
+                }
             }
+            compatibleDiskPatterns = List.copyOf(diskList);
+            lastDiskRevision = diskRev;
+            diskRebuildRequired = false;
+            flattenedDirty = true;
         }
-        compatiblePatterns = List.copyOf(result);
-        compatiblePatternSet = new HashSet<>(result);
-        lastController = controller;
-        lastRecipes = recipes;
-        lastReloadGeneration = reloadGen;
-        lastDiskRevision = diskRev;
-        dirty = false;
+
+        if (flattenedDirty) {
+            List<IPatternDetails> merged = new ArrayList<>(compatibleSlotPatterns.size() + compatibleDiskPatterns.size());
+            merged.addAll(compatibleSlotPatterns.values());
+            merged.addAll(compatibleDiskPatterns);
+            compatiblePatterns = List.copyOf(merged);
+            compatiblePatternSet = new HashSet<>(merged);
+            flattenedDirty = false;
+        }
+
         return compatiblePatterns;
     }
 
