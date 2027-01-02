@@ -35,6 +35,7 @@ public final class DynamicModuleInventory implements IItemHandlerModifiable {
     private final Runnable onChanged;
     private final List<ItemStack> installed = new ArrayList<>();
     private Set<ResourceLocation> cachedModuleIds = Set.of(REGULAR_MODULE);
+    private long revision;
 
     public DynamicModuleInventory(boolean dynamic, Runnable onChanged) {
         this.dynamic = dynamic;
@@ -51,6 +52,10 @@ public final class DynamicModuleInventory implements IItemHandlerModifiable {
 
     public Set<ResourceLocation> getInstalledModuleIds() {
         return cachedModuleIds;
+    }
+
+    public long getRevision() {
+        return revision;
     }
 
     @Override
@@ -237,6 +242,7 @@ public final class DynamicModuleInventory implements IItemHandlerModifiable {
     }
 
     private void rebuildCache() {
+        revision++;
         if (installed.isEmpty()) {
             cachedModuleIds = Set.of(REGULAR_MODULE);
             return;

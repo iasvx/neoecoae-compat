@@ -96,6 +96,33 @@ public final class TieredWorkstationPatternProvider extends PatternProviderLogic
 
     public WorkstationTier getTier() { return tier; }
 
+    /**
+     * Registers our post-accounting flush callback with NeoECOAE 21.3.2+ ECOParallelCraftingProviders.
+     * Safely no-ops on NeoECOAE 21.3.1 where registerPostAccounting does not exist.
+     */
+    public static void registerEcoPostAccounting() {
+        try {
+            Class<?> providersCls = Class.forName("cn.dancingsnow.neoecoae.api.me.provider.ECOParallelCraftingProviders");
+            var method = providersCls.getMethod("registerPostAccounting", Class.class, java.util.function.Consumer.class);
+            java.util.function.Consumer<TieredWorkstationPatternProvider> callback =
+                TieredWorkstationPatternProvider::flushPostAccounting;
+            method.invoke(null, TieredWorkstationPatternProvider.class, callback);
+        } catch (Throwable ignored) {
+            // NeoECOAE <= 21.3.1 without registerPostAccounting: outputs fall back to serverTick() delivery.
+        }
+    }
+
+    /**
+     * Called by ECO's crafting CPU immediately after ECOCraftingDispatchAccounting.apply(...) registers
+     * expected outputs into job.waitingFor. Delivers already-completed outputs without re-running recipes.
+     */
+    public void flushPostAccounting() {
+        var controller = host.controller();
+        if (controller != null && host.getMainNode().isActive()) {
+            controller.flushPostAccountingOutputs();
+        }
+    }
+
     @Override
     @Nullable
     public Target neoecoae$getProcessingTarget() {

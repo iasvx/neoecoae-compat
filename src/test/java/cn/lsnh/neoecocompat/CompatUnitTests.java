@@ -1475,5 +1475,33 @@ class CompatUnitTests {
         assertEquals(hugeAe, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(hugeAe, hugeAe + 1_000.0D, 1_000.0D), 0.0D);
         double ultraHugeAe = 1.0e20D;
         assertEquals(ultraHugeAe, TieredWorkstationControllerBlockEntity.safeGridDrawAboveReserve(ultraHugeAe, ultraHugeAe, 1_000.0D), 0.0D);
+
+        // 5. Post-accounting registration is safe & matchesTemplateInputs detects exact vs tag-substituted inputs
+        assertDoesNotThrow(TieredWorkstationPatternProvider::registerEcoPostAccounting);
+        KeyCounter template = new KeyCounter();
+        template.add(AEItemKey.of(Items.IRON_INGOT), 2L);
+        template.add(AEItemKey.of(Items.COAL), 1L);
+
+        KeyCounter slot0 = new KeyCounter();
+        slot0.add(AEItemKey.of(Items.IRON_INGOT), 20L);
+        KeyCounter slot1 = new KeyCounter();
+        slot1.add(AEItemKey.of(Items.COAL), 10L);
+        assertTrue(TieredWorkstationControllerBlockEntity.matchesTemplateInputs(new KeyCounter[] { slot0, slot1 }, 10L, template));
+        // Non-divisible total fails
+        assertFalse(TieredWorkstationControllerBlockEntity.matchesTemplateInputs(new KeyCounter[] { slot0, slot1 }, 3L, template));
+        // Tag-substituted item (charcoal instead of coal) fails so caller falls back to full recipe lookup
+        KeyCounter subSlot1 = new KeyCounter();
+        subSlot1.add(AEItemKey.of(Items.CHARCOAL), 10L);
+        assertFalse(TieredWorkstationControllerBlockEntity.matchesTemplateInputs(new KeyCounter[] { slot0, subSlot1 }, 10L, template));
+
+        // 6. DynamicModuleInventory revision increments on every card insert/extract
+        DynamicModuleInventory revInv = new DynamicModuleInventory(true, () -> {});
+        long r0 = revInv.getRevision();
+        ItemStack eioCard = new ItemStack(BuiltInRegistries.ITEM.get(ModItems.ENDERIO_CARD_ID));
+        revInv.insertItem(0, eioCard, false);
+        long r1 = revInv.getRevision();
+        assertTrue(r1 > r0, "Module revision must increment after inserting a card");
+        revInv.extractItem(0, 1, false);
+        assertTrue(revInv.getRevision() > r1, "Module revision must increment after extracting a card");
     }
 }

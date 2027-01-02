@@ -48,6 +48,7 @@ public final class NeoEcoCompat {
             Upgrades.add(AEItems.CAPACITY_CARD, ModBlocks.MEGA_INTERFACE.get(), WorkstationTier.MEGA.maxCapacityCards());
             // Do NOT touch NEMultiBlocks here — NEConfig has not finished loading during FMLCommonSetupEvent.
             // NEMultiBlocksMixin lazily appends our Compact & Mega definitions at the end of NEMultiBlocks.<clinit>.
+            cn.lsnh.neoecocompat.workstation.TieredWorkstationPatternProvider.registerEcoPostAccounting();
             cn.lsnh.neoecocompat.compat.thunderbolt.ThunderboltWorkstationCompat.registerIfPresent();
         });
     }
